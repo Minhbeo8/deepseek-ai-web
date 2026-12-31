@@ -347,7 +347,10 @@ async function callModel(messages) {
       error.status = 502;
       throw error;
     }
-    return content;
+    return {
+      content,
+      finishReason: choice?.finish_reason ?? null,
+    };
   }
 
   const error = new Error('Mô hình đã gọi công cụ HTTP quá nhiều lần.');
@@ -508,7 +511,7 @@ function inspectFile(file) {
   };
 }
 
-function writeSse(res, content) {
+function writeSse(res, content, finishReason = null) {
   res.status(200);
   res.set({
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -522,6 +525,7 @@ function writeSse(res, content) {
     const delta = characters.slice(offset, offset + 80).join('');
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`);
   }
+  res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finishReason }] })}\n\n`);
   res.write('data: [DONE]\n\n');
   res.end();
 }
@@ -532,8 +536,8 @@ app.post('/api/chat', async (req, res) => {
     if (!Array.isArray(messages)) {
       return res.status(400).json({ error: { message: 'Tin nhắn không hợp lệ' } });
     }
-    const content = await callModel(messages);
-    return writeSse(res, content);
+    const result = await callModel(messages);
+    return writeSse(res, result.content, result.finishReason);
   } catch (error) {
     console.error('Lỗi khi gọi API:', error);
     if (res.headersSent) return res.end();
@@ -567,7 +571,7 @@ app.post('/api/analyze-file', async (req, res) => {
       { role: 'user', content: analysisPrompt },
     ]);
 
-    return res.json({ inspection, explanation });
+    return res.json({ inspection, explanation: explanation.content });
   } catch (error) {
     console.error('Lỗi phân tích tệp:', error);
     return res.status(error.status || 500).json({
