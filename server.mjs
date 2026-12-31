@@ -286,6 +286,7 @@ async function callModel(messages) {
       body: JSON.stringify({
         model: DEFAULT_MODEL_NAME === 'DeepSeek' ? 'deepseek-v4-flash' : DEFAULT_MODEL_NAME,
         messages,
+        max_tokens: 8192,
         stream: false,
         ...(httpTools.length ? { tools: httpTools, tool_choice: 'auto' } : {}),
       }),
