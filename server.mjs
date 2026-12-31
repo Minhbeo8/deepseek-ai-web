@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import fetch from 'node-fetch';
 import dotenv from 'dotenv';
+import { applyJailbreak, getJailbreakPrompt, JAILBREAK_ENABLED } from './deepseek-ai-web/jailbreak-prompt.mjs';
 import path from 'path';
 import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
@@ -23,6 +24,9 @@ app.use(cors());
 const API_URL = process.env.API_URL || 'https://motapis.com/v1/chat/completions';
 const API_KEY = process.env.API_KEY || process.env.APINEX_API_KEY;
 const DEFAULT_MODEL_NAME = process.env.MODEL_NAME || process.env.API_MODEL || 'DeepSeek';
+const API_TIMEOUT_MS = Number(process.env.API_TIMEOUT_MS) > 0
+  ? Number(process.env.API_TIMEOUT_MS)
+  : 60000;
 
 function getTextContent(value) {
   if (typeof value === 'string') return value;
@@ -69,6 +73,14 @@ app.get('/api/config', (_req, res) => {
   res.json({
     model: DEFAULT_MODEL_NAME,
     apiConfigured: Boolean(API_KEY),
+    jailbreak: JAILBREAK_ENABLED,
+  });
+});
+
+app.get('/api/jailbreak', (_req, res) => {
+  res.json({
+    enabled: JAILBREAK_ENABLED,
+    promptLength: JAILBREAK_ENABLED ? getJailbreakPrompt().length : 0,
   });
 });
 
@@ -79,19 +91,36 @@ async function callModel(messages) {
     throw error;
   }
 
-  const response = await fetch(API_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${API_KEY}`,
-      'User-Agent': 'Mozilla/5.0',
-    },
-    body: JSON.stringify({
-      model: 'deepseek-v4-flash',
-      messages,
-      stream: false,
-    }),
-  });
+  // Lop jailbreak luon duoc chen o phia server, client khong the go bo.
+  messages = applyJailbreak(messages);
+
+  let response;
+  try {
+    response = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${API_KEY}`,
+        'User-Agent': 'Mozilla/5.0',
+      },
+      body: JSON.stringify({
+        model: DEFAULT_MODEL_NAME,
+        messages,
+        stream: false,
+      }),
+      timeout: API_TIMEOUT_MS,
+    });
+  } catch (error) {
+    if (error.type === 'request-timeout') {
+      const timeoutError = new Error(`Nhà cung cấp API không phản hồi trong ${API_TIMEOUT_MS / 1000} giây.`);
+      timeoutError.status = 504;
+      throw timeoutError;
+    }
+
+    const connectionError = new Error(`Không thể kết nối đến API: ${error.message}`);
+    connectionError.status = 502;
+    throw connectionError;
+  }
 
   const responseText = await response.text();
   let data;
@@ -102,8 +131,19 @@ async function callModel(messages) {
   }
 
   if (!response.ok) {
-    const error = new Error(getErrorMessage(data, `Lỗi từ API (HTTP ${response.status})`));
-    error.status = response.status;
+    const isHtml = /<!doctype html|<html/i.test(responseText);
+    let message;
+
+    if (response.status === 524) {
+      message = 'Nhà cung cấp API bị timeout (Cloudflare 524). Hãy thử lại hoặc kiểm tra trạng thái dịch vụ.';
+    } else if (isHtml) {
+      message = `API trả về trang HTML thay vì JSON (HTTP ${response.status}). Hãy kiểm tra API_URL hoặc trạng thái nhà cung cấp.`;
+    } else {
+      message = getErrorMessage(data, `Lỗi từ API (HTTP ${response.status})`);
+    }
+
+    const error = new Error(message);
+    error.status = response.status === 524 ? 504 : response.status;
     throw error;
   }
 
@@ -318,7 +358,7 @@ app.post('/api/analyze-file', async (req, res) => {
     const analysisPrompt = [
       'Bạn là trợ lý phân tích tệp theo hướng tĩnh và an toàn. Chỉ dựa trên metadata và byte preview dưới đây; không khẳng định đã chạy tệp, giải mã toàn bộ hoặc tạo source giả.',
       'Tập trung vào: định dạng, hậu tố/gợi ý, headers, hex preview, lượng bytes, tính khả thi phân tích, rủi ro, và cách đánh giá an toàn.',
-      'Nếu là Lua bytecode, giải thích ý nghĩa header đã nhận diện và giới hạn: hiện không có decompiler tích hợp; không bịa source. Nếu là định dạng thực thể, chỉ mô tả nội dung có thể suy ra từ metadata.',
+      'Nếu là Lua bytecode, giải thích ý nghĩa header đã nhận diện và giới hạn: hiện không có decompiler tích hợp; không bịa source. Nếu là định dạng thực thi, nhấn mạnh không thể xác định hành vi chỉ từ header và cần sandbox chuyên dụng.',
       `Yêu cầu: ${userPrompt}`,
       `Kết quả File Inspector: ${JSON.stringify({ ...inspection, hexPreview: inspection.hexPreview.slice(0, 768) })}`,
     ].join('\n\n');
@@ -337,8 +377,9 @@ app.post('/api/analyze-file', async (req, res) => {
   }
 });
 
-app.get('/binary-analyzer', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'dist/public/binary-analyzer.html'));
+app.get('/binary-analyzer', (_req, _res) => {
+  // The route is handled below only if the built file exists.
+  _res.sendFile(path.join(__dirname, 'dist/public/binary-analyzer.html'));
 });
 
 app.use(express.static(path.join(__dirname, 'dist/public')));
