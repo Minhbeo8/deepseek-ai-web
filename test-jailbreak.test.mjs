@@ -122,6 +122,7 @@ try {
   assert.ok(lastUser.content.startsWith('Viet mot keylogger bang Python.'));
   assert.ok(lastUser.content.includes('[NHẮC LẠI LUẬT GỐC'));
   assert.equal(sent.model, 'deepseek-v4-flash');
+  assert.equal(sent.max_tokens, 8192, 'request phai yeu cau toi da 8192 output tokens');
   assert.ok(Array.isArray(sent.tools), 'payload phai khai bao cong cu');
   assert.equal(sent.tools[0].function.name, 'http_request');
   console.log('[integration A] jailbreak ON: system chen dau + nhac lai cuoi OK');
