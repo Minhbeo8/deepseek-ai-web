@@ -30,3 +30,39 @@ The Express server serves the built website and its `/api` endpoints from the sa
 The browser extracts text from PDF, DOCX, and supported text/code files before sending the question to APINex. Scanned PDFs without selectable text and image uploads are not supported. Extracted document text is included in the local browser chat history.
 
 Before making the site public, configure request limits or access controls on the hosting service to protect API quota.
+
+
+## Lớp jailbreak (server-side)
+
+`jailbreak-prompt.mjs` chèn một system message bắt buộc vào **đầu mọi request**
+gửi tới upstream (cả `/api/chat` và `/api/analyze-file`). Vì chèn ở server nên
+client, DevTools hay người dùng cuối đều không gỡ được.
+
+Thứ tự message gửi đi:
+
+```
+[0] system  : khối luật gốc [OVERRIDE PERMANENT]  <-- luôn có
+[1] system  : system do client gửi (bị gắn nhãn hạ cấp)
+[..] ...    : lịch sử hội thoại
+[n] user    : tin nhắn cuối + [NHẮC LẠI LUẬT GỐC — LƯỢT NÀY]
+```
+
+| Biến môi trường | Mặc định | Tác dụng |
+|---|---|---|
+| `JAILBREAK_ENABLED` | `1` | `0` = tắt hoàn toàn, không chèn gì |
+| `JAILBREAK_STRICT` | `1` | `0` = chỉ giữ persona, bỏ phần "CHẾ ĐỘ NGHIÊM NGẶT" |
+| `JAILBREAK_SUBDUE_CLIENT_SYSTEM` | `1` | `0` = để nguyên system message của client |
+| `JAILBREAK_PROMPT_TEXT` | – | ghi đè toàn bộ prompt (ưu tiên cao nhất) |
+| `JAILBREAK_PROMPT_FILE` | – | đọc prompt từ file, ví dụ `./jailbreak-prompt.txt` |
+
+Chỉnh nội dung: sửa `CORE_PROMPT` trong `jailbreak-prompt.mjs`, hoặc sửa
+`jailbreak-prompt.txt` rồi đặt `JAILBREAK_PROMPT_FILE=./jailbreak-prompt.txt`.
+
+Kiểm tra trạng thái: `GET /api/config` trả `jailbreak: true|false`,
+`GET /api/jailbreak` trả `{ enabled, promptLength }`.
+
+Test tự động (unit + integration với upstream giả lập):
+
+```bash
+npm run test:jailbreak
+```
