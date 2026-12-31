@@ -75,7 +75,6 @@ type ChatMessage = {
   attachments?: ChatAttachment[];
   streaming?: boolean;
   error?: boolean;
-  truncated?: boolean;
   streamId?: string;
 };
 
@@ -856,11 +855,7 @@ function Home() {
   );
 
   const streamReply = useCallback(
-    async (
-      chatId: string,
-      assistant: ChatMessage,
-      continueFromPrevious = false
-    ) => {
+    async (chatId: string, assistant: ChatMessage) => {
       const chat = chatsRef.current.find(
         (item) => item.id === chatId
       );
@@ -878,14 +873,6 @@ function Home() {
           role,
           content: normalizeTextContent(content),
         }));
-
-      if (continueFromPrevious) {
-        messages.push({
-          role: 'user',
-          content:
-            'Tiếp tục câu trả lời ngay từ đúng vị trí đã dừng. Không lặp lại phần đã trả lời.',
-        });
-      }
 
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -954,7 +941,6 @@ function Home() {
             delta?: {
               content?: unknown;
             };
-            finish_reason?: unknown;
           }>;
         };
 
@@ -1000,18 +986,6 @@ function Home() {
             )
           );
         }
-
-        const finishReason = payload.choices?.[0]?.finish_reason;
-        if (
-          finishReason === 'length' ||
-          finishReason === 'max_tokens' ||
-          finishReason === 'max_output_tokens'
-        ) {
-          assistant.truncated = true;
-          console.warn(
-            `Phản hồi bị cắt do giới hạn token (finish_reason: ${finishReason}).`
-          );
-        }
       };
 
       try {
@@ -1042,16 +1016,12 @@ function Home() {
   );
 
   const runGeneration = useCallback(
-    async (
-      chatId: string,
-      assistant: ChatMessage,
-      continueFromPrevious = false
-    ) => {
+    async (chatId: string, assistant: ChatMessage) => {
       setGenerating(true);
       setErrorMessage(null);
 
       try {
-        await streamReply(chatId, assistant, continueFromPrevious);
+        await streamReply(chatId, assistant);
 
         assistant.streaming = false;
         assistant.content = normalizeTextContent(assistant.content);
@@ -1126,46 +1096,6 @@ function Home() {
       }
     },
     [commitChats, streamReply]
-  );
-
-  const continueMessage = useCallback(
-    async (messageIndex: number) => {
-      const chat = chatsRef.current.find(
-        (item) => item.id === activeId
-      );
-      const previous = chat?.messages[messageIndex];
-
-      if (
-        !chat ||
-        generating ||
-        messageIndex !== chat.messages.length - 1 ||
-        previous?.role !== 'assistant' ||
-        !previous.truncated
-      ) {
-        return;
-      }
-
-      const assistant: ChatMessage = {
-        role: 'assistant',
-        content: '',
-        streaming: true,
-        streamId: newId(),
-      };
-
-      commitChats((items) =>
-        items.map((item) =>
-          item.id === chat.id
-            ? {
-                ...item,
-                messages: [...item.messages, assistant],
-              }
-            : item
-        )
-      );
-
-      await runGeneration(chat.id, assistant, true);
-    },
-    [activeId, commitChats, generating, runGeneration]
   );
 
   const sendMessage = useCallback(
@@ -1807,20 +1737,6 @@ function Home() {
                               <RefreshCw size={13} />
                               Thử lại
                             </button>
-
-                            {message.truncated &&
-                              index === activeChat.messages.length - 1 && (
-                                <button
-                                  onClick={() =>
-                                    void continueMessage(index)
-                                  }
-                                  disabled={generating}
-                                  data-testid={`button-continue-answer-${index}`}
-                                >
-                                  <Plus size={13} />
-                                  Tiếp tục
-                                </button>
-                              )}
                           </div>
                         )}
                     </div>
