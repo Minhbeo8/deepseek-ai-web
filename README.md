@@ -25,6 +25,12 @@ Configure the hosting service with:
 
 The Express server serves the built website and its `/api` endpoints from the same host. Keep `APINEX_API_KEY` in the hosting service's secret settings; do not put the real key in source code or commit a `.env` file.
 
+## HTTP tool
+
+The chat model can request public HTTP/HTTPS resources through the built-in `http_request` function. Set `HTTP_TOOL_ENABLED=1` to enable it (default) or `0` to disable it.
+
+The server also exposes `POST /api/http` with JSON fields `url`, optional `method`, `headers`, and `body`. It blocks localhost and private-network addresses, strips credential-bearing URL information and sensitive headers, limits redirects and response size, and times out requests after 15 seconds.
+
 ## File attachments
 
 The browser extracts text from PDF, DOCX, and supported text/code files before sending the question to APINex. Scanned PDFs without selectable text and image uploads are not supported. Extracted document text is included in the local browser chat history.
