@@ -43,9 +43,17 @@ const mock = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
-    captured.push(JSON.parse(body || '{}'));
+    const request = JSON.parse(body || '{}');
+    captured.push(request);
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: 'PHAN HOI GIA LAP' } }] }));
+    res.end(JSON.stringify({
+      choices: [{
+        message: { content: 'PHAN HOI GIA LAP' },
+        finish_reason: request.messages?.at(-1)?.content?.includes('[TEST-LENGTH]')
+          ? 'length'
+          : 'stop',
+      }],
+    }));
   });
 });
 
@@ -158,6 +166,21 @@ try {
   console.log('[integration C] override prompt OK');
 } finally {
   serverC.kill('SIGTERM');
+}
+
+// --- case D: preserve an upstream length finish reason for the client ---
+const serverD = startServer(5595);
+try {
+  await waitHealthy(5595);
+  const result = await chat(5595, [{ role: 'user', content: '[TEST-LENGTH]' }]);
+  assert.equal(result.status, 200);
+  assert.ok(
+    result.text.includes('"finish_reason":"length"'),
+    'SSE phai truyen finish_reason de client nhan dien cau tra loi bi cat'
+  );
+  console.log('[integration D] finish_reason=length được truyền tới client');
+} finally {
+  serverD.kill('SIGTERM');
 }
 
 mock.close();
