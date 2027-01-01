@@ -23,10 +23,17 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 app.use(cors());
 
+// Parse multipart uploads for /api/analyze-file without adding a large
+// runtime dependency. The route below only inspects small binary samples.
+app.use(express.raw({
+  type: 'multipart/*',
+  limit: MAX_MULTIPART_BYTES,
+}));
+
 const API_URL = process.env.API_URL || 'https://motapis.com/v1/chat/completions';
 const API_KEY = process.env.API_KEY || process.env.APINEX_API_KEY;
 const DEFAULT_MODEL_NAME = process.env.MODEL_NAME || process.env.API_MODEL || 'DeepSeek';
-const MAX_TOKENS = Math.max(1024, Number(process.env.MAX_TOKENS || 16384) || 16384);
+const MAX_TOKENS = Math.max(1024, Number(process.env.MAX_TOKENS || 8192) || 8192);
 const HTTP_TOOL_ENABLED = process.env.HTTP_TOOL_ENABLED !== '0';
 const MAX_HTTP_RESPONSE_BYTES = 512 * 1024;
 
@@ -396,4 +403,154 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// Giữ nguyên các route /api/analyze-file, /binary-analyzer và static phía dưới như cũ.
+function parseMultipartFile(req) {
+  if (!Buffer.isBuffer(req.body)) return null;
+
+  const contentType = req.headers['content-type'] || '';
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  if (!boundaryMatch) return null;
+
+  const boundary = boundaryMatch[1] || boundaryMatch[2];
+  const marker = Buffer.from(`--${boundary}`);
+  const body = req.body;
+  let position = body.indexOf(marker);
+  if (position < 0) return null;
+
+  while (position >= 0) {
+    const headerEnd = body.indexOf(Buffer.from('\r\n\r\n'), position);
+    if (headerEnd < 0) break;
+
+    const headers = body.subarray(position, headerEnd).toString('utf8');
+    const disposition = headers.match(/content-disposition:[^\r\n]*filename=(?:"([^"]*)"|([^;\r\n]*))/i);
+    if (disposition) {
+      const nextBoundary = body.indexOf(Buffer.from(`\r\n${marker.toString()}`), headerEnd + 4);
+      if (nextBoundary < 0) break;
+      const data = body.subarray(headerEnd + 4, nextBoundary);
+      const mimeMatch = headers.match(/content-type:\s*([^\r\n]+)/i);
+      return {
+        name: disposition[1] || disposition[2] || 'uploaded-file',
+        mime: mimeMatch ? mimeMatch[1].trim() : 'application/octet-stream',
+        data,
+      };
+    }
+
+    position = body.indexOf(marker, headerEnd + 4);
+  }
+
+  return null;
+}
+
+function detectFileFormat(data) {
+  const signatures = [
+    [Buffer.from([0x7f, 0x45, 0x4c, 0x46]), 'ELF executable/library'],
+    [Buffer.from([0x4d, 0x5a]), 'PE executable/library'],
+    [Buffer.from([0x50, 0x4b, 0x03, 0x04]), 'ZIP-based archive'],
+    [Buffer.from([0x25, 0x50, 0x44, 0x46]), 'PDF document'],
+    [Buffer.from([0x89, 0x50, 0x4e, 0x47]), 'PNG image'],
+    [Buffer.from([0xff, 0xd8, 0xff]), 'JPEG image'],
+    [Buffer.from([0x1b, 0x4c, 0x75, 0x61]), 'Lua bytecode'],
+  ];
+  for (const [signature, format] of signatures) {
+    if (data.subarray(0, signature.length).equals(signature)) return format;
+  }
+  if (data.subarray(0, 6).toString('ascii').startsWith('%!PS')) return 'PostScript document';
+  if (data.subarray(0, 4).toString('ascii') === 'GIF8') return 'GIF image';
+  if (data.subarray(0, 4).toString('ascii') === 'Rar!' || data.subarray(0, 6).toString('ascii') === 'Rar!\x1A\x07') {
+    return 'RAR archive';
+  }
+  return 'Unknown/binary or text format';
+}
+
+function inspectLua(data) {
+  if (data.length < 4 || data[0] !== 0x1b || data.subarray(1, 4).toString('ascii') !== 'Lua') return null;
+  const versionByte = data[4];
+  let version = 'unknown';
+  if (versionByte === 0x54) version = '5.4';
+  else if (versionByte === 0x53) version = '5.3';
+  else if (versionByte === 0x52) version = '5.2';
+  else if (versionByte === 0x51) version = '5.1';
+  else if (versionByte === 0x50) version = '5.0';
+  return {
+    version,
+    formatByte: data.length > 5 ? data[5] : null,
+    headerHex: data.subarray(0, Math.min(16, data.length)).toString('hex').toUpperCase(),
+    decompiler: 'Không có decompiler Lua thực tế; chỉ nhận diện header và metadata cơ bản.',
+  };
+}
+
+app.post('/api/analyze-file', (req, res) => {
+  try {
+    const uploaded = parseMultipartFile(req);
+    if (!uploaded) {
+      return res.status(400).json({ error: { message: 'Không tìm thấy tệp trong yêu cầu multipart.' } });
+    }
+    if (uploaded.data.length > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({ error: { message: 'Tệp vượt quá giới hạn 12 MB.' } });
+    }
+
+    const detectedFormat = detectFileFormat(uploaded.data);
+    const preview = uploaded.data.subarray(0, 256);
+    const hexPreview = [...preview]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join(' ')
+      .toUpperCase();
+    const asciiPreview = [...preview]
+      .map((byte) => (byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : '.'))
+      .join('');
+
+    const category = /executable|ELF|PE/i.test(detectedFormat)
+      ? 'Executable'
+      : /PDF|document|PostScript/i.test(detectedFormat)
+        ? 'Document'
+        : /image/i.test(detectedFormat)
+          ? 'Image'
+          : /archive/i.test(detectedFormat)
+            ? 'Archive'
+            : /Lua/i.test(detectedFormat)
+              ? 'Lua bytecode'
+              : 'Other';
+
+    const inspection = {
+      name: uploaded.name,
+      detectedFormat,
+      category,
+      sizeBytes: uploaded.data.length,
+      declaredMimeType: uploaded.mime,
+      sha256: createHash('sha256').update(uploaded.data).digest('hex'),
+      headerHex: uploaded.data.subarray(0, 16).toString('hex').toUpperCase(),
+      hexPreview,
+      asciiPreview,
+      lua: inspectLua(uploaded.data),
+      safetyNote: 'Báo cáo chỉ dựa trên header, kích thước và signature tệp.',
+      sourceReconstruction: 'Không khôi phục source hoặc giải nén nội dung bị mã hóa trong tệp.',
+    };
+
+    return res.json({
+      inspection,
+      explanation: `Đã nhận diện ${detectedFormat}. Tệp có kích thước ${uploaded.data.length} bytes và SHA-256 ở trên.`,
+    });
+  } catch (error) {
+    return res.status(500).json({ error: { message: error.message || 'Không thể phân tích tệp.' } });
+  }
+});
+
+app.get('/binary-analyzer', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'binary-analyzer.html'));
+});
+
+const distDir = path.join(__dirname, 'dist', 'public');
+app.use(express.static(distDir, { maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+
+app.get(/^(?!\/api(?:\/|$)).*$/, (_req, res) => {
+  res.sendFile(path.join(distDir, 'index.html'), (error) => {
+    if (error) {
+      res.status(404).json({ error: { message: 'Ứng dụng chưa được build. Hãy chạy npm run build.' } });
+    }
+  });
+});
+
+const LISTEN_PORT = Number(process.env.PORT || process.env.API_PORT || 10000);
+export const server = app.listen(LISTEN_PORT, '0.0.0.0', () => {
+  console.log(`Server listening on http://0.0.0.0:${LISTEN_PORT}`);
+});

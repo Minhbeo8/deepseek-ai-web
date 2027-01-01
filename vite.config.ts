@@ -19,6 +19,23 @@ export default defineConfig({
   build: {
     outDir: path.resolve(rootDir, 'dist/public'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/pdfjs-dist')) return 'pdf';
+          if (id.includes('node_modules/mammoth')) return 'docx';
+          if (
+            id.includes('node_modules/react') ||
+            id.includes('node_modules/react-dom') ||
+            id.includes('node_modules/wouter') ||
+            id.includes('node_modules/lucide-react')
+          ) {
+            return 'vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     host: '0.0.0.0',
