@@ -80,8 +80,8 @@ const mock = http.createServer((req, res) => {
     const request = JSON.parse(body || '{}');
     captured.push(request);
     capturedUrls.push(req.url);
-    const toolRejectionRequested = request.messages?.at(-1)?.content?.includes('[TEST-TOOL-REJECTION]');
-    if (toolRejectionRequested && Array.isArray(request.tools) && request.tools.length) {
+    const toolFallbackRequested = request.messages?.at(-1)?.content?.includes('[TEST-TOOL-FALLBACK]');
+    if (toolFallbackRequested && Array.isArray(request.tools) && request.tools.length) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         error: { message: 'The AI provider returned an unexpected error.' },
@@ -227,17 +227,18 @@ try {
   serverD.kill('SIGTERM');
 }
 
-// --- case E: do not silently disable URL tools after a provider error ---
+// --- case E: retry once without tools when a provider rejects the tool payload ---
 const serverE = startServer(5594, { JAILBREAK_ENABLED: '0' });
 try {
   await waitHealthy(5594);
   const before = captured.length;
-  const result = await chat(5594, [{ role: 'user', content: '[TEST-TOOL-REJECTION]' }]);
-  assert.equal(result.status, 400);
-  assert.ok(result.text.includes('The AI provider returned an unexpected error.'));
-  assert.equal(captured.length, before + 1, 'khong duoc gui lai request khong co tools');
-  assert.ok(Array.isArray(captured.at(-1).tools), 'request phai giu khai bao tools');
-  console.log('[integration E] provider error does not silently disable URL tools');
+  const result = await chat(5594, [{ role: 'user', content: '[TEST-TOOL-FALLBACK]' }]);
+  assert.equal(result.status, 200);
+  assert.ok(result.text.includes('PHAN HOI GIA LAP'));
+  assert.equal(captured.length, before + 2, 'chi retry mot lan');
+  assert.ok(Array.isArray(captured.at(-2).tools), 'lan dau phai gui tools');
+  assert.equal(captured.at(-1).tools, undefined, 'lan thu lai phai bo tools');
+  console.log('[integration E] tool rejection: retry once without tools OK');
 } finally {
   serverE.kill('SIGTERM');
 }

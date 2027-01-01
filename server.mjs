@@ -302,7 +302,8 @@ async function callModel(rawMessages) {
     },
   }] : [];
 
-  const toolsEnabled = httpTools.length > 0;
+  let toolsEnabled = httpTools.length > 0;
+  let retriedWithoutTools = false;
 
   for (let turn = 0; turn < 4; turn += 1) {
     const controller = new AbortController();
@@ -349,6 +350,12 @@ async function callModel(rawMessages) {
     if (!response.ok) {
       const status = response.status;
       const message = getErrorMessage(data, `Lỗi từ API (HTTP ${status})`);
+
+      if (toolsEnabled && [400, 422].includes(status) && !retriedWithoutTools) {
+        toolsEnabled = false;
+        retriedWithoutTools = true;
+        continue;
+      }
 
       const error = new Error(message);
       error.status = status;
