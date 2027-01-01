@@ -195,7 +195,10 @@ function normalizeTextContent(value: unknown): string {
       return normalizeTextContent((value as { message: unknown }).message);
     }
 
-    if ((value as { message?: unknown }).message && typeof (value as { message: unknown }).message === 'object') {
+    if (
+      (value as { message?: unknown }).message &&
+      typeof (value as { message: unknown }).message === 'object'
+    ) {
       return normalizeTextContent((value as { message: unknown }).message);
     }
 
@@ -257,7 +260,7 @@ async function extractPdfText(file: File): Promise<string> {
 
 async function extractFileText(file: File): Promise<string> {
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`${file.name} vượt quá giới hạn 5 MB.`); }  const extension = file.name.split('.').pop()?.toLowerCase() \vert{}\vert{} '';  if ( extension === 'pdf' \vert{}\vert{} file.type === 'application/pdf' ) { return extractPdfText(file); }  if ( extension === 'docx' \vert{}\vert{} file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ) { const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer(), });  return result.value.trim(); }  if ( TEXT_FILE_EXTENSIONS.has(extension) \vert{}\vert{} file.type.startsWith('text/') ) { return (await file.text()).trim(); }  throw new Error( `Chưa hỗ trợ tệp ${file.name}. Hãy chọn PDF, DOCX hoặc tệp văn bản.`
+    throw new Error(`${file.name} vượt quá giới hạn 5 MB.`); }  const extension = file.name.split('.').pop()?.toLowerCase() \vert{}\vert{} '';  if (extension === 'pdf' \vert{}\vert{} file.type === 'application/pdf') { return extractPdfText(file); }  if ( extension === 'docx' \vert{}\vert{} file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ) { const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer(), });  return result.value.trim(); }  if ( TEXT_FILE_EXTENSIONS.has(extension) \vert{}\vert{} file.type.startsWith('text/') ) { return (await file.text()).trim(); }  throw new Error( `Chưa hỗ trợ tệp ${file.name}. Hãy chọn PDF, DOCX hoặc tệp văn bản.`
   );
 }
 
@@ -293,8 +296,7 @@ function loadChats(): SavedChat[] {
           .filter(
             (message: ChatMessage) =>
               message &&
-              (message.role === 'user' ||
-                message.role === 'assistant') &&
+              (message.role === 'user' || message.role === 'assistant') &&
               typeof message.content === 'string'
           )
           .map((message: ChatMessage) => ({
@@ -349,17 +351,11 @@ function cleanForStorage(chats: SavedChat[]) {
           role,
           content: normalizeTextContent(content),
 
-          ...(displayContent
-            ? { displayContent }
-            : {}),
+          ...(displayContent ? { displayContent } : {}),
 
-          ...(truncated
-            ? { truncated: true }
-            : {}),
+          ...(truncated ? { truncated: true } : {}),
 
-          ...(attachments?.length
-            ? { attachments }
-            : {}),
+          ...(attachments?.length ? { attachments } : {}),
         })
       ),
   }));
@@ -378,37 +374,22 @@ function InlineText({ text }: { text: string }) {
   return (
     <>
       {parts.map((part, index) => {
-        if (
-          part.startsWith('`') &&
-          part.endsWith('`')
-        ) {
-          return (
-            <code key={index}>
-              {part.slice(1, -1)}
-            </code>
-          );
+        if (part.startsWith('`') && part.endsWith('`')) {
+          return <code key={index}>{part.slice(1, -1)}</code>;
         }
 
         if (
           (part.startsWith('**') && part.endsWith('**')) ||
           (part.startsWith('__') && part.endsWith('__'))
         ) {
-          return (
-            <strong key={index}>
-              {part.slice(2, -2)}
-            </strong>
-          );
+          return <strong key={index}>{part.slice(2, -2)}</strong>;
         }
 
         if (
           (part.startsWith('*') && part.endsWith('*')) ||
           (part.startsWith('_') && part.endsWith('_'))
         ) {
-          return (
-            <em key={index}>
-              {part.slice(1, -1)}
-            </em>
-          );
+          return <em key={index}>{part.slice(1, -1)}</em>;
         }
 
         if (/^https?:\/\//.test(part)) {
@@ -479,10 +460,7 @@ function Markdown({
       const value = code.join('\n');
 
       blocks.push(
-        <pre
-          key={key++}
-          data-language={language || undefined}
-        >
+        <pre key={key++} data-language={language || undefined}>
           <code>{value}</code>
 
           <button
@@ -502,10 +480,7 @@ function Markdown({
     const heading = line.match(/^(#{1,3})\s+(.+)$/);
 
     if (heading) {
-      const Tag = `h${heading[1].length}` as
-        | 'h1'
-        | 'h2'
-        | 'h3';
+      const Tag = `h${heading[1].length}` as 'h1' | 'h2' | 'h3';
 
       blocks.push(
         <Tag key={key++}>
@@ -524,9 +499,7 @@ function Markdown({
         index < lines.length &&
         /^\s*[-+]\s+/.test(lines[index])
       ) {
-        items.push(
-          lines[index++].replace(/^\s*[-+]\s+/, '')
-        );
+        items.push(lines[index++].replace(/^\s*[-+]\s+/, ''));
       }
 
       blocks.push(
@@ -549,9 +522,7 @@ function Markdown({
         index < lines.length &&
         /^\s*\d+\.\s+/.test(lines[index])
       ) {
-        items.push(
-          lines[index++].replace(/^\s*\d+\.\s+/, '')
-        );
+        items.push(lines[index++].replace(/^\s*\d+\.\s+/, ''));
       }
 
       blocks.push(
@@ -574,9 +545,7 @@ function Markdown({
         index < lines.length &&
         /^\s*>\s?/.test(lines[index])
       ) {
-        quote.push(
-          lines[index++].replace(/^\s*>\s?/, '')
-        );
+        quote.push(lines[index++].replace(/^\s*>\s?/, ''));
       }
 
       blocks.push(
@@ -595,9 +564,7 @@ function Markdown({
     while (
       index < lines.length &&
       lines[index].trim() &&
-      !/^(#{1,3}\s|```|\s*[-+]\s+|\s*\d+\.\s+|\s*>)/.test(
-        lines[index]
-      )
+      !/^(#{1,3}\s|```|\s*[-+]\s+|\s*\d+\.\s+|\s*>)/.test(lines[index])
     ) {
       paragraph.push(lines[index++]);
     }
@@ -635,9 +602,7 @@ function Home() {
 
   const [draft, setDraft] = useState('');
 
-  const [attachments, setAttachments] = useState<
-    PendingAttachment[]
-  >([]);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
 
   const [readingFiles, setReadingFiles] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -646,9 +611,7 @@ function Home() {
   const [toast, setToast] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
 
-  const [errorMessage, setErrorMessage] = useState<string | null>(
-    null
-  );
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [modelName, setModelName] = useState('DeepSeek');
   const [configLoading, setConfigLoading] = useState(true);
@@ -660,15 +623,12 @@ function Home() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(
-    null
-  );
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const controllerRef = useRef<AbortController null |>(null);
   const rafRef = useRef<number | null>(null);
 
-  const activeChat =
-    chats.find((chat) => chat.id === activeId) ?? null;
+  const activeChat = chats.find((chat) => chat.id === activeId) ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -753,15 +713,11 @@ function Home() {
 
   const commitChats = useCallback(
     (
-      next:
-        | SavedChat[]
-        | ((previous: SavedChat[]) => SavedChat[]),
+      next: SavedChat[] | ((previous: SavedChat[]) => SavedChat[]),
       saveToStorage = true
     ) => {
       const updated =
-        typeof next === 'function'
-          ? next(chatsRef.current)
-          : next;
+        typeof next === 'function' ? next(chatsRef.current) : next;
 
       chatsRef.current = updated;
       setChats(updated);
@@ -810,8 +766,7 @@ function Home() {
 
   useEffect(() => {
     if (scrollRef.current) {
-      scrollRef.current.scrollTop =
-        scrollRef.current.scrollHeight;
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [
     activeChat?.messages.length,
@@ -854,10 +809,7 @@ function Home() {
   }, [commitChats]);
 
   const copyText = useCallback(
-    async (
-      value: string,
-      label = 'Đã sao chép câu trả lời.'
-    ) => {
+    async (value: string, label = 'Đã sao chép câu trả lời.') => {
       try {
         await navigator.clipboard.writeText(value);
 
@@ -881,19 +833,14 @@ function Home() {
       assistant: ChatMessage,
       continueFromPrevious = false
     ) => {
-      const chat = chatsRef.current.find(
-        (item) => item.id === chatId
-      );
+      const chat = chatsRef.current.find((item) => item.id === chatId);
 
       if (!chat) {
         throw new Error('Không tìm thấy cuộc trò chuyện.');
       }
 
       const messages: ApiChatMessage[] = chat.messages
-        .filter(
-          (message) =>
-            !message.streaming && !message.error
-        )
+        .filter((message) => !message.streaming && !message.error)
         .map(({ role, content }) => ({
           role,
           content: normalizeTextContent(content),
@@ -996,7 +943,11 @@ function Home() {
           const errStr =
             typeof payload.error === 'string'
               ? payload.error
-              : payload.error && typeof payload.error === 'object' && 'message' in payload.error && typeof (payload.error as { message?: unknown }).message === 'string'
+              : payload.error &&
+                  typeof payload.error === 'object' &&
+                  'message' in payload.error &&
+                  typeof (payload.error as { message?: unknown }).message ===
+                    'string'
                 ? (payload.error as { message: string }).message
                 : JSON.stringify(payload.error);
 
@@ -1008,7 +959,11 @@ function Home() {
 
         if (delta) {
           assistant.content += delta;
-          scheduleAssistantUpdate(chatId, assistant.streamId, assistant.content);
+          scheduleAssistantUpdate(
+            chatId,
+            assistant.streamId,
+            assistant.content
+          );
         }
 
         const finishReason = payload.choices?.[0]?.finish_reason;
@@ -1077,10 +1032,7 @@ function Home() {
 
         if (error instanceof Error) {
           message = error.message;
-        } else if (
-          typeof error === 'object' &&
-          error !== null
-        ) {
+        } else if (typeof error === 'object' && error !== null) {
           message = JSON.stringify(error);
         } else {
           message = String(error);
@@ -1103,10 +1055,7 @@ function Home() {
           // Not JSON
         }
 
-        if (
-          error instanceof DOMException &&
-          error.name === 'AbortError'
-        ) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
           assistant.error = false;
           if (!assistant.content) {
             assistant.content = 'Đã dừng tạo câu trả lời.';
@@ -1114,8 +1063,7 @@ function Home() {
             assistant.truncated = true;
           }
         } else {
-          assistant.content =
-            `Không thể nhận câu trả lời: ${normalizeTextContent(message)}`;
+          assistant.content = `Không thể nhận câu trả lời: ${normalizeTextContent(message)}`;
           setErrorMessage(message);
         }
       } finally {
@@ -1153,9 +1101,7 @@ function Home() {
 
   const continueMessage = useCallback(
     async (messageIndex: number) => {
-      const chat = chatsRef.current.find(
-        (item) => item.id === activeId
-      );
+      const chat = chatsRef.current.find((item) => item.id === activeId);
       const previous = chat?.messages[messageIndex];
 
       if (
@@ -1202,46 +1148,30 @@ function Home() {
     ) => {
       const text = rawText.trim();
 
-      if (
-        (!text && !attachedFiles.length) ||
-        generating ||
-        readingFiles
-      ) {
+      if ((!text && !attachedFiles.length) || generating || readingFiles) {
         return;
       }
 
-      const displayText =
-        text || 'Hãy đọc và phân tích tệp đính kèm.';
+      const displayText = text || 'Hãy đọc và phân tích tệp đính kèm.';
 
       let remainingChars = MAX_EXTRACTED_CHARS;
 
       const fileContext = attachedFiles
         .map((file) => {
-          const extractedText = file.text.slice(
-            0,
-            remainingChars
-          );
+          const extractedText = file.text.slice(0, remainingChars);
 
           remainingChars -= extractedText.length;
 
-          return (
-            `\n\n--- Nội dung tệp: ${file.name} ---\n` +
-            extractedText
-          );
+          return `\n\n--- Nội dung tệp: ${file.name} ---\n` + extractedText;
         })
         .join('');
 
-      const messageContent =
-        normalizeTextContent(
-          displayText.slice(
-            0,
-            Math.max(0, 120_000 - fileContext.length)
-          ) + fileContext
-        );
-
-      let chat = chatsRef.current.find(
-        (item) => item.id === activeId
+      const messageContent = normalizeTextContent(
+        displayText.slice(0, Math.max(0, 120_000 - fileContext.length)) +
+          fileContext
       );
+
+      let chat = chatsRef.current.find((item) => item.id === activeId);
 
       if (!chat) {
         chat = {
@@ -1274,12 +1204,10 @@ function Home() {
 
         ...(attachedFiles.length
           ? {
-              attachments: attachedFiles.map(
-                ({ name, size }) => ({
-                  name,
-                  size,
-                })
-              ),
+              attachments: attachedFiles.map(({ name, size }) => ({
+                name,
+                size,
+              })),
             }
           : {}),
       };
@@ -1292,11 +1220,7 @@ function Home() {
                 title: firstUserMessage
                   ? displayText.slice(0, 42)
                   : item.title,
-                messages: [
-                  ...item.messages,
-                  userMessage,
-                  assistant,
-                ],
+                messages: [...item.messages, userMessage, assistant],
               }
             : item
         )
@@ -1311,20 +1235,12 @@ function Home() {
 
       await runGeneration(chatId, assistant);
     },
-    [
-      activeId,
-      commitChats,
-      generating,
-      readingFiles,
-      runGeneration,
-    ]
+    [activeId, commitChats, generating, readingFiles, runGeneration]
   );
 
   const retryMessage = useCallback(
     async (messageIndex: number) => {
-      const chat = chatsRef.current.find(
-        (item) => item.id === activeId
-      );
+      const chat = chatsRef.current.find((item) => item.id === activeId);
 
       if (!chat || generating) {
         return;
@@ -1332,10 +1248,7 @@ function Home() {
 
       let userIndex = messageIndex - 1;
 
-      while (
-        userIndex >= 0 &&
-        chat.messages[userIndex].role !== 'user'
-      ) {
+      while (userIndex >= 0 && chat.messages[userIndex].role !== 'user') {
         userIndex--;
       }
 
@@ -1343,10 +1256,7 @@ function Home() {
         return;
       }
 
-      const retained = chat.messages.slice(
-        0,
-        userIndex + 1
-      );
+      const retained = chat.messages.slice(0, userIndex + 1);
 
       const assistant: ChatMessage = {
         role: 'assistant',
@@ -1370,19 +1280,11 @@ function Home() {
 
       await runGeneration(chat.id, assistant);
     },
-    [
-      activeId,
-      commitChats,
-      generating,
-      runGeneration,
-    ]
+    [activeId, commitChats, generating, runGeneration]
   );
 
   const renameChat = (chat: SavedChat) => {
-    const next = window.prompt(
-      'Tên cuộc trò chuyện:',
-      chat.title
-    );
+    const next = window.prompt('Tên cuộc trò chuyện:', chat.title);
 
     if (next?.trim()) {
       commitChats((previous) =>
@@ -1403,9 +1305,7 @@ function Home() {
       return;
     }
 
-    const remaining = chatsRef.current.filter(
-      (item) => item.id !== chat.id
-    );
+    const remaining = chatsRef.current.filter((item) => item.id !== chat.id);
 
     commitChats(remaining);
 
@@ -1416,30 +1316,23 @@ function Home() {
     setErrorMessage(null);
   };
 
-  const handleSubmit = (
-    event: FormEvent<HTMLFormElement>
-  ) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     void sendMessage(draft, attachments);
   };
 
-  const handleInput = (
-    event: ChangeEvent<HTMLTextAreaElement>
-  ) => {
+  const handleInput = (event: ChangeEvent<HTMLTextAreaElement>) => {
     setDraft(event.target.value);
 
     event.target.style.height = 'auto';
-    event.target.style.height =
-      `${Math.min(event.target.scrollHeight, 180)}px`;
+    event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`;
   };
 
   const handleFilesSelected = async (
     event: ChangeEvent<HTMLInputElement>
   ) => {
-    const selectedFiles = Array.from(
-      event.target.files || []
-    );
+    const selectedFiles = Array.from(event.target.files || []);
 
     event.target.value = '';
 
@@ -1450,17 +1343,12 @@ function Home() {
     const availableSlots = MAX_FILES - attachments.length;
 
     if (availableSlots <= 0) {
-      notify(
-        `Chỉ có thể đính kèm tối đa ${MAX_FILES} tệp.`
-      );
+      notify(`Chỉ có thể đính kèm tối đa ${MAX_FILES} tệp.`);
 
       return;
     }
 
-    const filesToRead = selectedFiles.slice(
-      0,
-      availableSlots
-    );
+    const filesToRead = selectedFiles.slice(0, availableSlots);
 
     if (selectedFiles.length > availableSlots) {
       notify(`Đã chọn tối đa ${MAX_FILES} tệp.`);
@@ -1481,15 +1369,12 @@ function Home() {
         const text = await extractFileText(file);
 
         if (!text) {
-          issues.push(
-            `${file.name} không có nội dung văn bản để đọc.`
-          );
+          issues.push(`${file.name} không có nội dung văn bản để đọc.`);
 
           continue;
         }
 
-        const remaining =
-          MAX_EXTRACTED_CHARS - extractedChars;
+        const remaining = MAX_EXTRACTED_CHARS - extractedChars;
 
         if (remaining <= 0) {
           issues.push(
@@ -1525,10 +1410,7 @@ function Home() {
     }
 
     if (incoming.length) {
-      setAttachments((current) => [
-        ...current,
-        ...incoming,
-      ]);
+      setAttachments((current) => [...current, ...incoming]);
     }
 
     if (issues.length) {
@@ -1552,10 +1434,7 @@ function Home() {
       >
         <div className="sidebar-head">
           <div className="brand">
-            <span
-              className="brand-glyph"
-              aria-hidden="true"
-            >
+            <span className="brand-glyph" aria-hidden="true">
               ✦
             </span>
 
@@ -1581,14 +1460,9 @@ function Home() {
           <span>Cuộc trò chuyện mới</span>
         </button>
 
-        <div className="history-label">
-          LỊCH SỬ
-        </div>
+        <div className="history-label">LỊCH SỬ</div>
 
-        <div
-          className="history-list"
-          data-testid="list-chat-history"
-        >
+        <div className="history-list" data-testid="list-chat-history">
           {chats.length === 0 && (
             <div className="sidebar-empty">
               Các cuộc trò chuyện của bạn sẽ xuất hiện tại đây.
@@ -1598,9 +1472,7 @@ function Home() {
           {chats.map((chat) => (
             <div
               key={chat.id}
-              className={`history-row ${
-                chat.id === activeId ? 'active' : ''
-              }`}
+              className={`history-row ${chat.id === activeId ? 'active' : ''}`}
               data-testid={`row-chat-${chat.id}`}
             >
               <button
@@ -1645,22 +1517,13 @@ function Home() {
         <div className="sidebar-foot">
           <div className="model-status">
             <span
-              className={`status-dot ${
-                healthError ? 'offline' : ''
-              }`}
+              className={`status-dot ${healthError ? 'offline' : ''}`}
             />
 
-            <span>
-              {configLoading
-                ? 'Đang tải mô hình…'
-                : modelName}
-            </span>
+            <span>{configLoading ? 'Đang tải mô hình…' : modelName}</span>
           </div>
 
-          <div
-            className="sidebar-note"
-            data-testid="status-server-health"
-          >
+          <div className="sidebar-note" data-testid="status-server-health">
             {healthLoading
               ? 'Đang kết nối máy chủ'
               : healthError
@@ -1682,13 +1545,9 @@ function Home() {
           </button>
 
           <div className="topbar-center">
-            <div className="topbar-title">
-              DeepSeek AI
-            </div>
+            <div className="topbar-title">DeepSeek AI</div>
 
-            <span className="model-caption">
-              · {modelName}
-            </span>
+            <span className="model-caption">· {modelName}</span>
           </div>
 
           <div className="topbar-actions">
@@ -1709,25 +1568,15 @@ function Home() {
           ref={scrollRef}
           aria-label="Nội dung trò chuyện"
         >
-          {(!activeChat ||
-            activeChat.messages.length === 0) && (
+          {(!activeChat || activeChat.messages.length === 0) && (
             <div className="welcome">
-              <div
-                className="welcome-sigil"
-                aria-hidden="true"
-              >
-                <span className="brand-glyph">
-                  ✦
-                </span>
+              <div className="welcome-sigil" aria-hidden="true">
+                <span className="brand-glyph">✦</span>
               </div>
 
-              <h1>
-                Bạn muốn tìm hiểu điều gì?
-              </h1>
+              <h1>Bạn muốn tìm hiểu điều gì?</h1>
 
-              <p>
-                Hỏi bất cứ điều gì, DeepSeek sẽ hỗ trợ bạn.
-              </p>
+              <p>Hỏi bất cứ điều gì, DeepSeek sẽ hỗ trợ bạn.</p>
 
               <div className="suggestions">
                 {suggestions.map(({ label, prompt }) => (
@@ -1752,124 +1601,103 @@ function Home() {
               className="messages"
               data-testid={`list-messages-${activeChat.id}`}
             >
-              {activeChat.messages.map(
-                (message, index) => (
+              {activeChat.messages.map((message, index) => (
+                <div
+                  key={`${activeChat.id}-${index}-${message.role}`}
+                  className={`message-row ${message.role}`}
+                  data-testid={`message-${message.role}-${index}`}
+                >
                   <div
-                    key={`${activeChat.id}-${index}-${message.role}`}
-                    className={`message-row ${message.role}`}
-                    data-testid={`message-${message.role}-${index}`}
+                    className={`message-content ${
+                      message.streaming ? 'typing-cursor' : ''
+                    } ${message.error ? 'message-error' : ''}`}
                   >
-                    <div
-                      className={`message-content ${
-                        message.streaming
-                          ? 'typing-cursor'
-                          : ''
-                      } ${
-                        message.error
-                          ? 'message-error'
-                          : ''
-                      }`}
-                    >
-                      {message.role === 'assistant' ? (
-                        <Markdown onCopy="{(value)" text="{normalizeTextContent(message.content)}">
-                            void copyText(
-                              value,
-                              'Đã sao chép code.'
-                            )
-                          }
-                        />
-                      ) : (
-                        <>
-                          <span>
-                            {normalizeTextContent(
-                              message.displayContent ?? message.content
-                            )}
-                          </span>
-
-                          {!!message.attachments?.length && (
-                            <div className="message-attachments">
-                              {message.attachments.map(
-                                (file, fileIndex) => (
-                                  <span
-                                    className="message-attachment"
-                                    key={`${file.name}-${fileIndex}`}
-                                  >
-                                    <FileText size="{13}"/>
-                                    {file.name}
-                                  </span>
-                                )
-                              )}
-                            </div>
+                    {message.role === 'assistant' ? (
+                      <Markdown onCopy="{(value)" text="{normalizeTextContent(message.content)}">
+                          void copyText(value, 'Đã sao chép code.')
+                        }
+                      />
+                    ) : (
+                      <>
+                        <span>
+                          {normalizeTextContent(
+                            message.displayContent ?? message.content
                           )}
-                        </>
-                      )}
+                        </span>
 
-                      {message.role === 'assistant' &&
-                        !message.streaming && (
-                          <div className="message-tools">
-                            <button
-                              onClick={() =>
-                                void copyText(normalizeTextContent(message.content))
-                              }
-                              data-testid={`button-copy-answer-${index}`}
-                            >
-                              {copied === normalizeTextContent(message.content) ? (
-                                <Check size="{13}"/>
-                              ) : (
-                                <Copy size="{13}"/>
-                              )}
-
-                              Sao chép
-                            </button>
-
-                            <button
-                              onClick={() =>
-                                void retryMessage(index)
-                              }
-                              disabled={generating}
-                              data-testid={`button-retry-answer-${index}`}
-                            >
-                              <RefreshCw size="{13}"/>
-                              Thử lại
-                            </button>
-
-                            {message.truncated &&
-                              index === activeChat.messages.length - 1 && (
-                                <button
-                                  onClick={() =>
-                                    void continueMessage(index)
-                                  }
-                                  disabled={generating}
-                                  data-testid={`button-continue-answer-${index}`}
-                                >
-                                  <Plus size="{13}"/>
-                                  Tiếp tục
-                                </button>
-                              )}
+                        {!!message.attachments?.length && (
+                          <div className="message-attachments">
+                            {message.attachments.map((file, fileIndex) => (
+                              <span
+                                className="message-attachment"
+                                key={`${file.name}-${fileIndex}`}
+                              >
+                                <FileText size="{13}"/>
+                                {file.name}
+                              </span>
+                            ))}
                           </div>
                         )}
-                    </div>
+                      </>
+                    )}
+
+                    {message.role === 'assistant' && !message.streaming && (
+                      <div className="message-tools">
+                        <button
+                          onClick={() =>
+                            void copyText(
+                              normalizeTextContent(message.content)
+                            )
+                          }
+                          data-testid={`button-copy-answer-${index}`}
+                        >
+                          {copied === normalizeTextContent(message.content) ? (
+                            <Check size="{13}"/>
+                          ) : (
+                            <Copy size="{13}"/>
+                          )}
+
+                          Sao chép
+                        </button>
+
+                        <button
+                          onClick={() => void retryMessage(index)}
+                          disabled={generating}
+                          data-testid={`button-retry-answer-${index}`}
+                        >
+                          <RefreshCw size="{13}"/>
+                          Thử lại
+                        </button>
+
+                        {message.truncated &&
+                          index === activeChat.messages.length - 1 && (
+                            <button
+                              onClick={() => void continueMessage(index)}
+                              disabled={generating}
+                              data-testid={`button-continue-answer-${index}`}
+                            >
+                              <Plus size="{13}"/>
+                              Tiếp tục
+                            </button>
+                          )}
+                      </div>
+                    )}
                   </div>
-                )
-              )}
+                </div>
+              ))}
             </div>
           )}
         </section>
 
         <div className="composer-wrap">
-          <form
-            className="composer"
-            onSubmit={handleSubmit}
-          >
+          <form className="composer" onSubmit={handleSubmit}>
             <input
               ref={fileInputRef}
               type="file"
               className="hidden"
               multiple
               accept=".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.xml,.html,.htm,.js,.jsx,.ts,.tsx,.css,.scss,.py,.java,.go,.rs,.sql,.yaml,.yml,.toml,.log,.sh,.bash,.c,.cpp,.h,.hpp,.php,.rb,.swift,.kt,.lua,.dockerfile,.env,.ini"
-              onChange={(event) =>
-                void handleFilesSelected(event)
-              }
+              onChange={(event) => void handleFilesSelected(event)}
               disabled={generating || readingFiles}
               aria-label="Chọn tệp để gửi cho DeepSeek"
             />
@@ -1880,22 +1708,14 @@ function Home() {
                 aria-label="Tệp đang đính kèm"
               >
                 {attachments.map((file) => (
-                  <div
-                    className="pending-attachment"
-                    key={file.id}
-                  >
+                  <div className="pending-attachment" key={file.id}>
                     <FileText size="{14}"/>
 
-                    <span
-                      className="pending-file-name"
-                      title={file.name}
-                    >
+                    <span className="pending-file-name" title={file.name}>
                       {file.name}
                     </span>
 
-                    <small>
-                      {formatFileSize(file.size)}
-                    </small>
+                    <small>{formatFileSize(file.size)}</small>
 
                     <button
                       type="button"
@@ -1904,9 +1724,7 @@ function Home() {
                       title="Gỡ tệp"
                       onClick={() =>
                         setAttachments((current) =>
-                          current.filter(
-                            (item) => item.id !== file.id
-                          )
+                          current.filter((item) => item.id !== file.id)
                         )
                       }
                       disabled={generating}
@@ -1924,10 +1742,7 @@ function Home() {
               value={draft}
               onChange={handleInput}
               onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !event.shiftKey
-                ) {
+                if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }
@@ -1945,9 +1760,7 @@ function Home() {
                 <button
                   className="attach-button"
                   type="button"
-                  onClick={() =>
-                    fileInputRef.current?.click()
-                  }
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={
                     generating ||
                     readingFiles ||
@@ -1959,9 +1772,7 @@ function Home() {
                 >
                   <Paperclip size="{15}"/>
 
-                  <span className="attach-label">
-                    Đính kèm tệp
-                  </span>
+                  <span className="attach-label">Đính kèm tệp</span>
                 </button>
 
                 <span className="composer-hint">
@@ -1992,18 +1803,12 @@ function Home() {
                   <button
                     className="send-button"
                     type="submit"
-                    disabled={
-                      (!draft.trim() &&
-                        !attachments.length) ||
-                      readingFiles
-                    }
+                    disabled={(!draft.trim() && !attachments.length) || readingFiles}
                     aria-label="Gửi tin nhắn"
                     data-testid="button-send-message"
                   >
                     {readingFiles ? (
-                      <span aria-label="Đang đọc tệp">
-                        …
-                      </span>
+                      <span aria-label="Đang đọc tệp">…</span>
                     ) : (
                       <Send size="{16}"/>
                     )}
