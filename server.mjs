@@ -288,24 +288,43 @@ async function callModel(rawMessages) {
     },
   }] : [];
 
-  for (let turn = 0; turn < 4; turn += 1) {
-    const response = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${API_KEY}`,
-        'User-Agent': 'Mozilla/5.0',
-      },
-      body: JSON.stringify({
-        model: DEFAULT_MODEL_NAME,
-        messages,
-        max_tokens: MAX_TOKENS,
-        stream: false,
-        ...(httpTools.length ? { tools: httpTools, tool_choice: 'auto' } : {}),
-      }),
-    });
+  let toolsEnabled = httpTools.length > 0;
 
-    const responseText = await response.text();
+  for (let turn = 0; turn < 4; turn += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 120000);
+    let response;
+    let responseText;
+
+    try {
+      response = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${API_KEY}`,
+          'User-Agent': 'Mozilla/5.0',
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: DEFAULT_MODEL_NAME,
+          messages,
+          max_tokens: MAX_TOKENS,
+          stream: false,
+          ...(toolsEnabled ? { tools: httpTools, tool_choice: 'auto' } : {}),
+        }),
+      });
+      responseText = await response.text();
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        const timeoutError = new Error('Nhà cung cấp AI không phản hồi trong 120 giây.');
+        timeoutError.status = 504;
+        throw timeoutError;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+
     let data;
     try {
       data = responseText ? JSON.parse(responseText) : {};
@@ -314,8 +333,16 @@ async function callModel(rawMessages) {
     }
 
     if (!response.ok) {
-      const error = new Error(getErrorMessage(data, `Lỗi từ API (HTTP ${response.status})`));
-      error.status = response.status;
+      const status = response.status;
+      const message = getErrorMessage(data, `Lỗi từ API (HTTP ${status})`);
+
+      if (toolsEnabled && ![401, 403, 429].includes(status)) {
+        toolsEnabled = false;
+        continue;
+      }
+
+      const error = new Error(message);
+      error.status = status;
       throw error;
     }
 
