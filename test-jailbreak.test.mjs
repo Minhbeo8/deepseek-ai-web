@@ -3,8 +3,41 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { addUrlContext, findUrls } from './url-context.mjs';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
+
+// ---------- 0. URL context unit tests ----------
+const urlMessages = [
+  { role: 'user', content: 'Please read https://example.com/guide?lang=en.' },
+  { role: 'assistant', content: 'https://ignored.example/' },
+];
+assert.deepEqual(findUrls(urlMessages), ['https://example.com/guide?lang=en']);
+assert.deepEqual(
+  findUrls([
+    { role: 'user', content: 'Old link: https://old.example/' },
+    { role: 'user', content: 'Current link: https://new.example/' },
+  ]),
+  ['https://new.example/', 'https://old.example/'],
+  'uu tien URL o cac tin nhan moi nhat'
+);
+const fetchedUrls = [];
+const enrichedMessages = await addUrlContext(urlMessages, async (url) => {
+  fetchedUrls.push(url);
+  return {
+    url,
+    status: 200,
+    statusText: 'OK',
+    contentType: 'text/plain',
+    body: 'Fetched page content',
+    truncated: false,
+  };
+});
+assert.deepEqual(fetchedUrls, ['https://example.com/guide?lang=en']);
+assert.equal(enrichedMessages.length, 3);
+assert.ok(enrichedMessages.at(-1).content.includes('Fetched page content'));
+assert.equal(urlMessages.length, 2, 'khong duoc sua doi lich su goc');
+console.log('[unit] public URL context is fetched and added to model messages');
 
 // ---------- 1. unit test lop jailbreak ----------
 const mod = await import(path.join(appDir, 'jailbreak-prompt.mjs'));
@@ -47,8 +80,8 @@ const mock = http.createServer((req, res) => {
     const request = JSON.parse(body || '{}');
     captured.push(request);
     capturedUrls.push(req.url);
-    const fallbackRequested = request.messages?.at(-1)?.content?.includes('[TEST-TOOL-FALLBACK]');
-    if (fallbackRequested && Array.isArray(request.tools) && request.tools.length) {
+    const toolRejectionRequested = request.messages?.at(-1)?.content?.includes('[TEST-TOOL-REJECTION]');
+    if (toolRejectionRequested && Array.isArray(request.tools) && request.tools.length) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         error: { message: 'The AI provider returned an unexpected error.' },
@@ -194,16 +227,17 @@ try {
   serverD.kill('SIGTERM');
 }
 
-// --- case E: retry without tools when provider rejects tool payload ---
+// --- case E: do not silently disable URL tools after a provider error ---
 const serverE = startServer(5594, { JAILBREAK_ENABLED: '0' });
 try {
   await waitHealthy(5594);
-  const result = await chat(5594, [{ role: 'user', content: '[TEST-TOOL-FALLBACK]' }]);
-  assert.equal(result.status, 200);
-  assert.ok(result.text.includes('PHAN HOI GIA LAP'));
-  assert.ok(Array.isArray(captured.at(-2).tools), 'lan dau phai gui tools');
-  assert.equal(captured.at(-1).tools, undefined, 'lan thu lai phai bo tools');
-  console.log('[integration E] tool rejection: retry without tools OK');
+  const before = captured.length;
+  const result = await chat(5594, [{ role: 'user', content: '[TEST-TOOL-REJECTION]' }]);
+  assert.equal(result.status, 400);
+  assert.ok(result.text.includes('The AI provider returned an unexpected error.'));
+  assert.equal(captured.length, before + 1, 'khong duoc gui lai request khong co tools');
+  assert.ok(Array.isArray(captured.at(-1).tools), 'request phai giu khai bao tools');
+  console.log('[integration E] provider error does not silently disable URL tools');
 } finally {
   serverE.kill('SIGTERM');
 }

@@ -8,6 +8,7 @@ import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import dns from 'dns';
 import net from 'net';
+import { addUrlContext } from './url-context.mjs';
 
 dotenv.config();
 
@@ -165,15 +166,24 @@ async function httpRequestTool(args) {
         throw error;
       }
 
-      const buffer = await response.buffer();
-      const truncated = buffer.subarray(0, MAX_HTTP_RESPONSE_BYTES);
+      const chunks = [];
+      let bytesRead = 0;
+      for await (const chunk of response.body || []) {
+        const remaining = MAX_HTTP_RESPONSE_BYTES + 1 - bytesRead;
+        if (remaining <= 0) break;
+        const sample = chunk.subarray(0, remaining);
+        chunks.push(sample);
+        bytesRead += sample.length;
+        if (bytesRead > MAX_HTTP_RESPONSE_BYTES) break;
+      }
+      const buffer = Buffer.concat(chunks, bytesRead);
       return {
         url: url.toString(),
         status: response.status,
         statusText: response.statusText,
         contentType: response.headers.get('content-type') || 'application/octet-stream',
-        body: truncated.toString('utf8'),
-        truncated: buffer.length > MAX_HTTP_RESPONSE_BYTES,
+        body: buffer.subarray(0, MAX_HTTP_RESPONSE_BYTES).toString('utf8'),
+        truncated: bytesRead > MAX_HTTP_RESPONSE_BYTES,
         bytes: buffer.length,
       };
     }
@@ -269,7 +279,11 @@ async function callModel(rawMessages) {
     throw error;
   }
 
-  let messages = applyJailbreak([...rawMessages]);
+  let messages = applyJailbreak([
+    ...(HTTP_TOOL_ENABLED
+      ? await addUrlContext([...rawMessages], (url) => httpRequestTool({ url }))
+      : [...rawMessages]),
+  ]);
   const httpTools = HTTP_TOOL_ENABLED ? [{
     type: 'function',
     function: {
@@ -288,7 +302,7 @@ async function callModel(rawMessages) {
     },
   }] : [];
 
-  let toolsEnabled = httpTools.length > 0;
+  const toolsEnabled = httpTools.length > 0;
 
   for (let turn = 0; turn < 4; turn += 1) {
     const controller = new AbortController();
@@ -335,11 +349,6 @@ async function callModel(rawMessages) {
     if (!response.ok) {
       const status = response.status;
       const message = getErrorMessage(data, `Lỗi từ API (HTTP ${status})`);
-
-      if (toolsEnabled && ![401, 403, 429].includes(status)) {
-        toolsEnabled = false;
-        continue;
-      }
 
       const error = new Error(message);
       error.status = status;

@@ -27,7 +27,7 @@ The Express server serves the built website and its `/api` endpoints from the sa
 
 ## HTTP tool
 
-The chat model can request public HTTP/HTTPS resources through the built-in `http_request` function. Set `HTTP_TOOL_ENABLED=1` to enable it (default) or `0` to disable it.
+The chat model can request public HTTP/HTTPS resources through the built-in `http_request` function. Public URLs included in user messages are also fetched server-side and supplied to the model as context, so URL access still works with providers that do not support function calling. Set `HTTP_TOOL_ENABLED=1` to enable URL access (default) or `0` to disable it.
 
 The server also exposes `POST /api/http` with JSON fields `url`, optional `method`, `headers`, and `body`. It blocks localhost and private-network addresses, strips credential-bearing URL information and sensitive headers, limits redirects and response size, and times out requests after 15 seconds.
 
