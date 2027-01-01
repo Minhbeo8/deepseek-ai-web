@@ -1,4 +1,3 @@
-
 import {
   useCallback,
   useEffect,
@@ -168,10 +167,7 @@ function formatFileSize(bytes: number): string {
   }
 
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(0)} KB`;
-  }
-
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / 1024).toFixed(0)} KB`; }  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function normalizeTextContent(value: unknown): string {
@@ -261,39 +257,7 @@ async function extractPdfText(file: File): Promise<string> {
 
 async function extractFileText(file: File): Promise<string> {
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`${file.name} vượt quá giới hạn 5 MB.`);
-  }
-
-  const extension = file.name.split('.').pop()?.toLowerCase() || '';
-
-  if (
-    extension === 'pdf' ||
-    file.type === 'application/pdf'
-  ) {
-    return extractPdfText(file);
-  }
-
-  if (
-    extension === 'docx' ||
-    file.type ===
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-  ) {
-    const result = await mammoth.extractRawText({
-      arrayBuffer: await file.arrayBuffer(),
-    });
-
-    return result.value.trim();
-  }
-
-  if (
-    TEXT_FILE_EXTENSIONS.has(extension) ||
-    file.type.startsWith('text/')
-  ) {
-    return (await file.text()).trim();
-  }
-
-  throw new Error(
-    `Chưa hỗ trợ tệp ${file.name}. Hãy chọn PDF, DOCX hoặc tệp văn bản.`
+    throw new Error(`${file.name} vượt quá giới hạn 5 MB.`); }  const extension = file.name.split('.').pop()?.toLowerCase() \vert{}\vert{} '';  if ( extension === 'pdf' \vert{}\vert{} file.type === 'application/pdf' ) { return extractPdfText(file); }  if ( extension === 'docx' \vert{}\vert{} file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ) { const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer(), });  return result.value.trim(); }  if ( TEXT_FILE_EXTENSIONS.has(extension) \vert{}\vert{} file.type.startsWith('text/') ) { return (await file.text()).trim(); }  throw new Error( `Chưa hỗ trợ tệp ${file.name}. Hãy chọn PDF, DOCX hoặc tệp văn bản.`
   );
 }
 
@@ -341,6 +305,10 @@ function loadChats(): SavedChat[] {
               ? { displayContent: message.displayContent }
               : {}),
 
+            ...(typeof message.truncated === 'boolean'
+              ? { truncated: message.truncated }
+              : {}),
+
             ...(Array.isArray(message.attachments)
               ? {
                   attachments: message.attachments
@@ -376,12 +344,17 @@ function cleanForStorage(chats: SavedChat[]) {
           content,
           displayContent,
           attachments,
+          truncated,
         }) => ({
           role,
           content: normalizeTextContent(content),
 
           ...(displayContent
             ? { displayContent }
+            : {}),
+
+          ...(truncated
+            ? { truncated: true }
             : {}),
 
           ...(attachments?.length
@@ -634,7 +607,7 @@ function Markdown({
         {paragraph.map((part, partIndex) => (
           <span key={partIndex}>
             {partIndex > 0 && <br />}
-            <InlineText text={part} />
+            <InlineText text="{part}"/>
           </span>
         ))}
       </p>
@@ -691,7 +664,8 @@ function Home() {
     null
   );
 
-  const controllerRef = useRef<AbortController | null>(null);
+  const controllerRef = useRef<AbortController null |>(null);
+  const rafRef = useRef<number | null>(null);
 
   const activeChat =
     chats.find((chat) => chat.id === activeId) ?? null;
@@ -763,20 +737,8 @@ function Home() {
     }, 2300);
   }, []);
 
-  const commitChats = useCallback(
-    (
-      next:
-        | SavedChat[]
-        | ((previous: SavedChat[]) => SavedChat[])
-    ) => {
-      const updated =
-        typeof next === 'function'
-          ? next(chatsRef.current)
-          : next;
-
-      chatsRef.current = updated;
-      setChats(updated);
-
+  const persistChats = useCallback(
+    (updated: SavedChat[]) => {
       try {
         localStorage.setItem(
           STORAGE_KEY,
@@ -787,6 +749,57 @@ function Home() {
       }
     },
     [notify]
+  );
+
+  const commitChats = useCallback(
+    (
+      next:
+        | SavedChat[]
+        | ((previous: SavedChat[]) => SavedChat[]),
+      saveToStorage = true
+    ) => {
+      const updated =
+        typeof next === 'function'
+          ? next(chatsRef.current)
+          : next;
+
+      chatsRef.current = updated;
+      setChats(updated);
+
+      if (saveToStorage) {
+        persistChats(updated);
+      }
+    },
+    [persistChats]
+  );
+
+  const scheduleAssistantUpdate = useCallback(
+    (chatId: string, streamId: string | undefined, content: string) => {
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        commitChats(
+          (previous) =>
+            previous.map((item) =>
+              item.id === chatId
+                ? {
+                    ...item,
+                    messages: item.messages.map((message) =>
+                      message.streamId === streamId
+                        ? {
+                            ...message,
+                            content: normalizeTextContent(content),
+                          }
+                        : message
+                    ),
+                  }
+                : item
+            ),
+          false
+        );
+      });
+    },
+    [commitChats]
   );
 
   useEffect(() => {
@@ -810,7 +823,14 @@ function Home() {
       if (toastTimer.current) {
         clearTimeout(toastTimer.current);
       }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
     };
+  }, []);
+
+  const stopGeneration = useCallback(() => {
+    controllerRef.current?.abort();
   }, []);
 
   const createChat = useCallback(() => {
@@ -880,12 +900,20 @@ function Home() {
         }));
 
       if (continueFromPrevious) {
+        const tailAnchor = assistant.content.slice(-600);
+        messages.push({
+          role: 'assistant',
+          content: normalizeTextContent(assistant.content),
+        });
         messages.push({
           role: 'user',
           content:
-            'Tiếp tục câu trả lời ngay từ đúng vị trí đã dừng. Không lặp lại phần đã trả lời.',
+            'Tiếp tục câu trả lời chính xác ngay sau đoạn cuối sau đây. KHÔNG lặp lại phần đã trả lời, không tóm tắt lại, không cắt bớt hay dùng placeholder:\n\n' +
+            tailAnchor,
         });
       }
+
+      assistant.truncated = false;
 
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -980,25 +1008,7 @@ function Home() {
 
         if (delta) {
           assistant.content += delta;
-
-          commitChats((previous) =>
-            previous.map((item) =>
-              item.id === chatId
-                ? {
-                    ...item,
-                    messages: item.messages.map(
-                      (message) =>
-                        message.streamId === assistant.streamId
-                          ? {
-                              ...message,
-                              content: normalizeTextContent(assistant.content),
-                            }
-                          : message
-                    ),
-                  }
-                : item
-            )
-          );
+          scheduleAssistantUpdate(chatId, assistant.streamId, assistant.content);
         }
 
         const finishReason = payload.choices?.[0]?.finish_reason;
@@ -1038,7 +1048,7 @@ function Home() {
         reader.releaseLock();
       }
     },
-    [commitChats]
+    [scheduleAssistantUpdate]
   );
 
   const runGeneration = useCallback(
@@ -1093,24 +1103,36 @@ function Home() {
           // Not JSON
         }
 
-        assistant.content =
+        if (
           error instanceof DOMException &&
           error.name === 'AbortError'
-            ? 'Đã dừng tạo câu trả lời.'
-            : `Không thể nhận câu trả lời: ${normalizeTextContent(message)}`;
-
-        setErrorMessage(message);
+        ) {
+          assistant.error = false;
+          if (!assistant.content) {
+            assistant.content = 'Đã dừng tạo câu trả lời.';
+          } else {
+            assistant.truncated = true;
+          }
+        } else {
+          assistant.content =
+            `Không thể nhận câu trả lời: ${normalizeTextContent(message)}`;
+          setErrorMessage(message);
+        }
       } finally {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
         controllerRef.current = null;
         setGenerating(false);
 
-        commitChats((previous) =>
-          previous.map((item) =>
-            item.id === chatId
-              ? {
-                  ...item,
-                  messages: item.messages.map(
-                    (message) =>
+        commitChats(
+          (previous) =>
+            previous.map((item) =>
+              item.id === chatId
+                ? {
+                    ...item,
+                    messages: item.messages.map((message) =>
                       message.streamId === assistant.streamId
                         ? {
                             ...assistant,
@@ -1118,10 +1140,11 @@ function Home() {
                             content: normalizeTextContent(assistant.content),
                           }
                         : message
-                  ),
-                }
-              : item
-          )
+                    ),
+                  }
+                : item
+            ),
+          true
         );
       }
     },
@@ -1145,11 +1168,13 @@ function Home() {
         return;
       }
 
+      const streamId = previous.streamId || newId();
       const assistant: ChatMessage = {
-        role: 'assistant',
-        content: '',
+        ...previous,
         streaming: true,
-        streamId: newId(),
+        error: false,
+        truncated: false,
+        streamId,
       };
 
       commitChats((items) =>
@@ -1157,7 +1182,9 @@ function Home() {
           item.id === chat.id
             ? {
                 ...item,
-                messages: [...item.messages, assistant],
+                messages: item.messages.map((msg, idx) =>
+                  idx === messageIndex ? assistant : msg
+                ),
               }
             : item
         )
@@ -1541,7 +1568,7 @@ function Home() {
             aria-label="Đóng lịch sử"
             data-testid="button-close-sidebar"
           >
-            <X size={19} />
+            <X size="{19}"/>
           </button>
         </div>
 
@@ -1550,7 +1577,7 @@ function Home() {
           onClick={createChat}
           data-testid="button-new-chat"
         >
-          <MessageSquarePlus size={16} />
+          <MessageSquarePlus size="{16}"/>
           <span>Cuộc trò chuyện mới</span>
         </button>
 
@@ -1598,7 +1625,7 @@ function Home() {
                   title="Đổi tên"
                   data-testid={`button-rename-chat-${chat.id}`}
                 >
-                  <Pencil size={13} />
+                  <Pencil size="{13}"/>
                 </button>
 
                 <button
@@ -1608,7 +1635,7 @@ function Home() {
                   title="Xóa"
                   data-testid={`button-delete-chat-${chat.id}`}
                 >
-                  <X size={15} />
+                  <X size="{15}"/>
                 </button>
               </div>
             </div>
@@ -1651,7 +1678,7 @@ function Home() {
             aria-label="Mở lịch sử"
             data-testid="button-open-sidebar"
           >
-            <Menu size={19} />
+            <Menu size="{19}"/>
           </button>
 
           <div className="topbar-center">
@@ -1672,7 +1699,7 @@ function Home() {
               title="Chat mới"
               data-testid="button-top-new-chat"
             >
-              <Plus size={20} />
+              <Plus size="{20}"/>
             </button>
           </div>
         </header>
@@ -1744,9 +1771,7 @@ function Home() {
                       }`}
                     >
                       {message.role === 'assistant' ? (
-                        <Markdown
-                          text={normalizeTextContent(message.content)}
-                          onCopy={(value) =>
+                        <Markdown onCopy="{(value)" text="{normalizeTextContent(message.content)}">
                             void copyText(
                               value,
                               'Đã sao chép code.'
@@ -1769,7 +1794,7 @@ function Home() {
                                     className="message-attachment"
                                     key={`${file.name}-${fileIndex}`}
                                   >
-                                    <FileText size={13} />
+                                    <FileText size="{13}"/>
                                     {file.name}
                                   </span>
                                 )
@@ -1789,9 +1814,9 @@ function Home() {
                               data-testid={`button-copy-answer-${index}`}
                             >
                               {copied === normalizeTextContent(message.content) ? (
-                                <Check size={13} />
+                                <Check size="{13}"/>
                               ) : (
-                                <Copy size={13} />
+                                <Copy size="{13}"/>
                               )}
 
                               Sao chép
@@ -1804,7 +1829,7 @@ function Home() {
                               disabled={generating}
                               data-testid={`button-retry-answer-${index}`}
                             >
-                              <RefreshCw size={13} />
+                              <RefreshCw size="{13}"/>
                               Thử lại
                             </button>
 
@@ -1817,7 +1842,7 @@ function Home() {
                                   disabled={generating}
                                   data-testid={`button-continue-answer-${index}`}
                                 >
-                                  <Plus size={13} />
+                                  <Plus size="{13}"/>
                                   Tiếp tục
                                 </button>
                               )}
@@ -1859,7 +1884,7 @@ function Home() {
                     className="pending-attachment"
                     key={file.id}
                   >
-                    <FileText size={14} />
+                    <FileText size="{14}"/>
 
                     <span
                       className="pending-file-name"
@@ -1886,7 +1911,7 @@ function Home() {
                       }
                       disabled={generating}
                     >
-                      <X size={13} />
+                      <X size="{13}"/>
                     </button>
                   </div>
                 ))}
@@ -1932,7 +1957,7 @@ function Home() {
                   title="Đính kèm PDF, DOCX hoặc tệp văn bản (tối đa 3 tệp, 5 MB mỗi tệp)"
                   data-testid="button-attach-file"
                 >
-                  <Paperclip size={15} />
+                  <Paperclip size="{15}"/>
 
                   <span className="attach-label">
                     Đính kèm tệp
@@ -1953,30 +1978,37 @@ function Home() {
                     : 'Free Tier'}
                 </span>
 
-                <button
-                  className="send-button"
-                  type="submit"
-                  disabled={
-                    (!draft.trim() &&
-                      !attachments.length) ||
-                    generating ||
-                    readingFiles
-                  }
-                  aria-label="Gửi tin nhắn"
-                  data-testid="button-send-message"
-                >
-                  {generating ? (
-                    <span aria-label="Đang tạo">
-                      …
-                    </span>
-                  ) : readingFiles ? (
-                    <span aria-label="Đang đọc tệp">
-                      …
-                    </span>
-                  ) : (
-                    <Send size={16} />
-                  )}
-                </button>
+                {generating ? (
+                  <button
+                    className="send-button"
+                    type="button"
+                    onClick={stopGeneration}
+                    aria-label="Dừng tạo"
+                    data-testid="button-stop-message"
+                  >
+                    <X size="{16}"/>
+                  </button>
+                ) : (
+                  <button
+                    className="send-button"
+                    type="submit"
+                    disabled={
+                      (!draft.trim() &&
+                        !attachments.length) ||
+                      readingFiles
+                    }
+                    aria-label="Gửi tin nhắn"
+                    data-testid="button-send-message"
+                  >
+                    {readingFiles ? (
+                      <span aria-label="Đang đọc tệp">
+                        …
+                      </span>
+                    ) : (
+                      <Send size="{16}"/>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           </form>
@@ -2010,14 +2042,11 @@ function Home() {
 
 function Router() {
   return (
-    <ErrorBoundary resetKey={useLocation()[0]}>
+    <ErrorBoundary resetKey="{useLocation()[0]}">
       <Switch>
-        <Route
-          path="/"
-          component={Home}
-        />
+        <Route component="{Home}" path="/"/>
 
-        <Route component={NotFound} />
+        <Route component="{NotFound}"/>
       </Switch>
     </ErrorBoundary>
   );
@@ -2026,13 +2055,11 @@ function Router() {
 function App() {
   return (
     <TooltipProvider>
-      <WouterRouter
-        base={import.meta.env.BASE_URL.replace(/\/$/, '')}
-      >
-        <Router />
+      <WouterRouter '')} base="{import.meta.env.BASE_URL.replace(/\/$/,">
+        <Router/>
       </WouterRouter>
 
-      <Toaster />
+      <Toaster/>
     </TooltipProvider>
   );
 }
