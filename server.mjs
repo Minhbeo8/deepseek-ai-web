@@ -30,9 +30,14 @@ app.use(express.raw({
   limit: MAX_MULTIPART_BYTES,
 }));
 
-const API_URL = process.env.API_URL || 'https://motapis.com/v1/chat/completions';
+function normalizeApiUrl(rawUrl) {
+  const url = String(rawUrl || 'https://motapis.com/v1').trim().replace(/\/+$/, '');
+  return url.endsWith('/chat/completions') ? url : `${url}/chat/completions`;
+}
+
+const API_URL = normalizeApiUrl(process.env.API_URL);
 const API_KEY = process.env.API_KEY || process.env.APINEX_API_KEY;
-const DEFAULT_MODEL_NAME = process.env.MODEL_NAME || process.env.API_MODEL || 'DeepSeek';
+const DEFAULT_MODEL_NAME = process.env.MODEL_NAME || process.env.API_MODEL || 'gpt-6-luna';
 const MAX_TOKENS = Math.max(1024, Number(process.env.MAX_TOKENS || 8192) || 8192);
 const HTTP_TOOL_ENABLED = process.env.HTTP_TOOL_ENABLED !== '0';
 const MAX_HTTP_RESPONSE_BYTES = 512 * 1024;
@@ -292,7 +297,7 @@ async function callModel(rawMessages) {
         'User-Agent': 'Mozilla/5.0',
       },
       body: JSON.stringify({
-        model: DEFAULT_MODEL_NAME === 'DeepSeek' ? 'deepseek-v4-flash' : DEFAULT_MODEL_NAME,
+        model: DEFAULT_MODEL_NAME,
         messages,
         max_tokens: MAX_TOKENS,
         stream: false,

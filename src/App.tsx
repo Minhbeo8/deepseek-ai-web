@@ -639,7 +639,7 @@ function Home() {
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [modelName, setModelName] = useState('DeepSeek');
+  const [modelName, setModelName] = useState('gpt-6-luna');
   const [configLoading, setConfigLoading] = useState(true);
 
   const [healthError, setHealthError] = useState(false);
@@ -676,7 +676,7 @@ function Home() {
       })
       .catch(() => {
         if (!cancelled) {
-          setModelName('DeepSeek');
+          setModelName('gpt-6-luna');
         }
       })
       .finally(() => {

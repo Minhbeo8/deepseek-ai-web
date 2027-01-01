@@ -10,7 +10,7 @@ Standalone source package for deploying the chat app on a Node.js hosting servic
 ## Run locally
 
 1. Install dependencies: `npm install`
-2. Copy `.env.example` to `.env` and add your APINex key.
+2. Copy `.env.example` to `.env`, add your API key, and keep `API_URL=https://motapis.com/v1` and `MODEL_NAME=gpt-6-luna`.
 3. Start the app: `npm run dev`
 4. Open the Vite address printed in the terminal (normally `http://localhost:5173`).
 
