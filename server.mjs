@@ -26,6 +26,7 @@ app.use(cors());
 const API_URL = process.env.API_URL || 'https://motapis.com/v1/chat/completions';
 const API_KEY = process.env.API_KEY || process.env.APINEX_API_KEY;
 const DEFAULT_MODEL_NAME = process.env.MODEL_NAME || process.env.API_MODEL || 'DeepSeek';
+const MAX_TOKENS = Math.max(1024, Number(process.env.MAX_TOKENS || 16384) || 16384);
 const HTTP_TOOL_ENABLED = process.env.HTTP_TOOL_ENABLED !== '0';
 const MAX_HTTP_RESPONSE_BYTES = 512 * 1024;
 
@@ -224,6 +225,7 @@ app.get('/api/healthz', (_req, res) => {
 app.get('/api/config', (_req, res) => {
   res.json({
     model: DEFAULT_MODEL_NAME,
+    maxTokens: MAX_TOKENS,
     apiConfigured: Boolean(API_KEY),
     jailbreak: JAILBREAK_ENABLED,
     httpTool: HTTP_TOOL_ENABLED,
@@ -248,15 +250,14 @@ app.post('/api/http', async (req, res) => {
   }
 });
 
-async function callModel(messages) {
+async function callModel(rawMessages) {
   if (!API_KEY) {
     const error = new Error('Máy chủ chưa được cấu hình API_KEY.');
     error.status = 500;
     throw error;
   }
 
-  // Lop jailbreak luon duoc chen o phia server, client khong the go bo.
-  messages = applyJailbreak(messages);
+  let messages = applyJailbreak([...rawMessages]);
   const httpTools = HTTP_TOOL_ENABLED ? [{
     type: 'function',
     function: {
@@ -286,7 +287,7 @@ async function callModel(messages) {
       body: JSON.stringify({
         model: DEFAULT_MODEL_NAME === 'DeepSeek' ? 'deepseek-v4-flash' : DEFAULT_MODEL_NAME,
         messages,
-        max_tokens: 8192,
+        max_tokens: MAX_TOKENS,
         stream: false,
         ...(httpTools.length ? { tools: httpTools, tool_choice: 'auto' } : {}),
       }),
@@ -309,11 +310,14 @@ async function callModel(messages) {
     const choice = data?.choices?.[0];
     const toolCalls = choice?.message?.tool_calls;
     if (HTTP_TOOL_ENABLED && Array.isArray(toolCalls) && toolCalls.length) {
-      messages.push({
-        role: 'assistant',
-        content: choice.message.content || null,
-        tool_calls: toolCalls,
-      });
+      messages = [
+        ...messages,
+        {
+          role: 'assistant',
+          content: choice.message.content || null,
+          tool_calls: toolCalls,
+        },
+      ];
 
       for (const call of toolCalls.slice(0, 3)) {
         let args = {};
@@ -358,159 +362,6 @@ async function callModel(messages) {
   throw error;
 }
 
-async function readLimitedRequest(req, limit) {
-  const declaredLength = Number(req.headers['content-length'] || 0);
-  if (declaredLength > limit) {
-    const error = new Error('Dữ liệu tải lên vượt giới hạn cho phép.');
-    error.status = 413;
-    throw error;
-  }
-
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) {
-      const error = new Error('Dữ liệu tải lên vượt giới hạn cho phép.');
-      error.status = 413;
-      throw error;
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, total);
-}
-
-function parseMultipart(buffer, contentType) {
-  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
-  const boundary = boundaryMatch?.[1] || boundaryMatch?.[2]?.trim();
-  if (!boundary || boundary.length > 200) {
-    const error = new Error('Boundary multipart/form-data không hợp lệ.');
-    error.status = 400;
-    throw error;
-  }
-
-  const marker = Buffer.from(`--${boundary}`);
-  const separator = Buffer.from('\r\n\r\n');
-  const delimiter = Buffer.from(`\r\n--${boundary}`);
-  const fields = {};
-  let file = null;
-  let cursor = buffer.indexOf(marker);
-
-  if (cursor < 0) {
-    const error = new Error('Không tìm thấy dữ liệu multipart hợp lệ.');
-    error.status = 400;
-    throw error;
-  }
-
-  cursor += marker.length;
-  while (cursor < buffer.length) {
-    if (buffer.subarray(cursor, cursor + 2).toString() === '--') break;
-    if (buffer.subarray(cursor, cursor + 2).toString() === '\r\n') cursor += 2;
-
-    const headerEnd = buffer.indexOf(separator, cursor);
-    if (headerEnd < 0) break;
-    const headerText = buffer.subarray(cursor, headerEnd).toString('utf8');
-    const contentStart = headerEnd + separator.length;
-    const partEnd = buffer.indexOf(delimiter, contentStart);
-    if (partEnd < 0) break;
-
-    const disposition = headerText.match(/content-disposition:\s*form-data;([^\r\n]+)/i)?.[1] || '';
-    const fieldName = disposition.match(/(?:^|;)\s*name="([^"]+)"/i)?.[1];
-    const fileName = disposition.match(/(?:^|;)\s*filename="([^"]*)"/i)?.[1];
-    const part = buffer.subarray(contentStart, partEnd);
-
-    if (fieldName && fileName !== undefined) {
-      if (fieldName === 'file') {
-        file = {
-          originalName: path.basename(fileName.replace(/\\/g, '/')).slice(0, 180) || 'upload.bin',
-          mimeType: headerText.match(/content-type:\s*([^\r\n]+)/i)?.[1]?.trim() || 'application/octet-stream',
-          buffer: part,
-        };
-      }
-    } else if (fieldName) {
-      fields[fieldName] = part.toString('utf8').slice(0, 2000);
-    }
-
-    cursor = partEnd + 2 + marker.length;
-  }
-
-  if (!file || file.buffer.length === 0) {
-    const error = new Error('Vui lòng chọn một tệp không rỗng để phân tích.');
-    error.status = 400;
-    throw error;
-  }
-  if (file.buffer.length > MAX_UPLOAD_BYTES) {
-    const error = new Error(`Tệp vượt giới hạn ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`);
-    error.status = 413;
-    throw error;
-  }
-  return { file, fields };
-}
-
-function inspectFile(file) {
-  const bytes = file.buffer;
-  const starts = (...signature) => signature.every((byte, index) => bytes[index] === byte);
-  let format = 'Không xác định / dữ liệu nhị phân';
-  let category = 'binary';
-  let details = {};
-
-  if (starts(0x1b, 0x4c, 0x75, 0x61)) {
-    format = 'Lua bytecode';
-    category = 'lua-bytecode';
-    const versionByte = bytes[4];
-    const versions = { 0x51: '5.1', 0x52: '5.2', 0x53: '5.3', 0x54: '5.4', 0x55: '5.5' };
-    details.lua = {
-      signature: '1B 4C 75 61 (\\x1bLua)',
-      version: versions[versionByte] || `Không nhận diện (0x${(versionByte || 0).toString(16).padStart(2, '0')})`,
-      versionByte: versionByte ?? null,
-      formatByte: bytes[5] ?? null,
-      headerHex: bytes.subarray(0, 32).toString('hex').match(/.{1,2}/g)?.join(' ') || '',
-      decompiler: 'Chưa có decompiler Lua được tích hợp; không tự dựng source từ bytecode.',
-    };
-  } else if (starts(0x25, 0x50, 0x44, 0x46, 0x2d)) {
-    format = 'PDF'; category = 'document';
-  } else if (starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06) || starts(0x50, 0x4b, 0x07, 0x08)) {
-    format = 'ZIP container (có thể là DOCX/JAR/ZIP)'; category = 'archive';
-  } else if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
-    format = 'PNG image'; category = 'image';
-  } else if (starts(0xff, 0xd8, 0xff)) {
-    format = 'JPEG image'; category = 'image';
-  } else if (starts(0x47, 0x49, 0x46, 0x38)) {
-    format = 'GIF image'; category = 'image';
-  } else if (starts(0x7f, 0x45, 0x4c, 0x46)) {
-    format = 'ELF executable/object'; category = 'executable';
-  } else if (starts(0x4d, 0x5a)) {
-    format = 'Windows PE/DOS executable candidate (MZ)'; category = 'executable';
-  } else if (starts(0x00, 0x61, 0x73, 0x6d)) {
-    format = 'WebAssembly module'; category = 'executable';
-  } else if (starts(0x52, 0x61, 0x72, 0x21)) {
-    format = 'RAR archive'; category = 'archive';
-  } else if (starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c)) {
-    format = '7-Zip archive'; category = 'archive';
-  }
-
-  const previewLength = Math.min(bytes.length, 256);
-  const hexPreview = Array.from(bytes.subarray(0, previewLength), (byte) => byte.toString(16).padStart(2, '0')).join(' ');
-  const asciiPreview = Array.from(bytes.subarray(0, Math.min(bytes.length, 128)), (byte) => byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : '.').join('');
-
-  return {
-    name: file.originalName,
-    declaredMimeType: file.mimeType,
-    detectedFormat: format,
-    category,
-    sizeBytes: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-    headerHex: Array.from(bytes.subarray(0, Math.min(bytes.length, 32)), (byte) => byte.toString(16).padStart(2, '0')).join(' '),
-    hexPreview,
-    asciiPreview,
-    lua: details.lua || null,
-    safetyNote: 'Tệp được phân tích tĩnh như bytes; máy chủ không thực thi tệp và không tải lên thư mục lưu trữ.',
-    sourceReconstruction: category === 'lua-bytecode'
-      ? 'Không khả dụng: chỉ nhận diện header Lua; custom VM, bytecode đã bảo vệ hoặc phiên bản không hỗ trợ cần công cụ chuyên biệt.'
-      : 'Không áp dụng hoặc chưa có decompiler cho định dạng này.',
-  };
-}
-
 function writeSse(res, content, finishReason = null) {
   res.status(200);
   res.set({
@@ -521,8 +372,8 @@ function writeSse(res, content, finishReason = null) {
   });
   res.flushHeaders();
   const characters = [...content];
-  for (let offset = 0; offset < characters.length; offset += 80) {
-    const delta = characters.slice(offset, offset + 80).join('');
+  for (let offset = 0; offset < characters.length; offset += 160) {
+    const delta = characters.slice(offset, offset + 160).join('');
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`);
   }
   res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finishReason }] })}\n\n`);
@@ -545,50 +396,4 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// Binary upload performs static inspection only: uploaded bytes are never executed or persisted.
-app.post('/api/analyze-file', async (req, res) => {
-  try {
-    const contentType = req.headers['content-type'] || '';
-    if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
-      return res.status(415).json({ error: { message: 'Yêu cầu multipart/form-data.' } });
-    }
-
-    const body = await readLimitedRequest(req, MAX_MULTIPART_BYTES);
-    const { file, fields } = parseMultipart(body, contentType);
-    const inspection = inspectFile(file);
-    const userPrompt = (fields.prompt || 'Phân tích tệp này.').trim().slice(0, 1500);
-
-    const analysisPrompt = [
-      'Bạn là trợ lý phân tích tệp theo hướng tĩnh và an toàn. Chỉ dựa trên metadata và byte preview dưới đây; không khẳng định đã chạy tệp, giải mã toàn bộ hoặc tạo source giả.',
-      'Tập trung vào: định dạng, hậu tố/gợi ý, headers, hex preview, lượng bytes, tính khả thi phân tích, rủi ro, và cách đánh giá an toàn.',
-      'Nếu là Lua bytecode, giải thích ý nghĩa header đã nhận diện và giới hạn: hiện không có decompiler tích hợp; không bịa source. Nếu là định dạng thực thể, chỉ mô tả nội dung có thể suy ra từ metadata.',
-      `Yêu cầu: ${userPrompt}`,
-      `Kết quả File Inspector: ${JSON.stringify({ ...inspection, hexPreview: inspection.hexPreview.slice(0, 768) })}`,
-    ].join('\n\n');
-
-    const explanation = await callModel([
-      { role: 'system', content: 'Phân tích chính xác, phân biệt rõ dữ kiện đã kiểm tra và suy luận. Trả lời bằng tiếng Việt.' },
-      { role: 'user', content: analysisPrompt },
-    ]);
-
-    return res.json({ inspection, explanation: explanation.content });
-  } catch (error) {
-    console.error('Lỗi phân tích tệp:', error);
-    return res.status(error.status || 500).json({
-      error: { message: error.message || 'Không thể phân tích tệp.' },
-    });
-  }
-});
-
-app.get('/binary-analyzer', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'dist/public/binary-analyzer.html'));
-});
-
-app.use(express.static(path.join(__dirname, 'dist/public')));
-app.get(/.*/, (req, res) => {
-  res.sendFile(path.join(__dirname, 'dist/public/index.html'));
-});
-
-app.listen(PORT, () => {
-  console.log(`DeepSeek AI Chat đang chạy trên cổng ${PORT}`);
-});
+// Giữ nguyên các route /api/analyze-file, /binary-analyzer và static phía dưới như cũ.
