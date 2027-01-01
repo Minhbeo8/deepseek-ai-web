@@ -260,7 +260,33 @@ async function extractPdfText(file: File): Promise<string> {
 
 async function extractFileText(file: File): Promise<string> {
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`${file.name} vượt quá giới hạn 5 MB.`); }  const extension = file.name.split('.').pop()?.toLowerCase() \vert{}\vert{} '';  if (extension === 'pdf' \vert{}\vert{} file.type === 'application/pdf') { return extractPdfText(file); }  if ( extension === 'docx' \vert{}\vert{} file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ) { const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer(), });  return result.value.trim(); }  if ( TEXT_FILE_EXTENSIONS.has(extension) \vert{}\vert{} file.type.startsWith('text/') ) { return (await file.text()).trim(); }  throw new Error( `Chưa hỗ trợ tệp ${file.name}. Hãy chọn PDF, DOCX hoặc tệp văn bản.`
+    throw new Error(`${file.name} vượt quá giới hạn 5 MB.`);
+  }
+
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+
+  if (extension === 'pdf' || file.type === 'application/pdf') {
+    return extractPdfText(file);
+  }
+
+  if (
+    extension === 'docx' ||
+    file.type ===
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    const result = await mammoth.extractRawText({
+      arrayBuffer: await file.arrayBuffer(),
+    });
+
+    return result.value.trim();
+  }
+
+  if (TEXT_FILE_EXTENSIONS.has(extension) || file.type.startsWith('text/')) {
+    return (await file.text()).trim();
+  }
+
+  throw new Error(
+    `Chưa hỗ trợ tệp ${file.name}. Hãy chọn PDF, DOCX hoặc tệp văn bản.`
   );
 }
 
@@ -574,7 +600,7 @@ function Markdown({
         {paragraph.map((part, partIndex) => (
           <span key={partIndex}>
             {partIndex > 0 && <br />}
-            <InlineText text="{part}"/>
+            <InlineText text={part} />
           </span>
         ))}
       </p>
@@ -625,7 +651,7 @@ function Home() {
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const controllerRef = useRef<AbortController null |>(null);
+  const controllerRef = useRef<AbortController | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const activeChat = chats.find((chat) => chat.id === activeId) ?? null;
@@ -1447,7 +1473,7 @@ function Home() {
             aria-label="Đóng lịch sử"
             data-testid="button-close-sidebar"
           >
-            <X size="{19}"/>
+            <X size={19} />
           </button>
         </div>
 
@@ -1456,7 +1482,7 @@ function Home() {
           onClick={createChat}
           data-testid="button-new-chat"
         >
-          <MessageSquarePlus size="{16}"/>
+          <MessageSquarePlus size={16} />
           <span>Cuộc trò chuyện mới</span>
         </button>
 
@@ -1497,7 +1523,7 @@ function Home() {
                   title="Đổi tên"
                   data-testid={`button-rename-chat-${chat.id}`}
                 >
-                  <Pencil size="{13}"/>
+                  <Pencil size={13} />
                 </button>
 
                 <button
@@ -1507,7 +1533,7 @@ function Home() {
                   title="Xóa"
                   data-testid={`button-delete-chat-${chat.id}`}
                 >
-                  <X size="{15}"/>
+                  <X size={15} />
                 </button>
               </div>
             </div>
@@ -1541,7 +1567,7 @@ function Home() {
             aria-label="Mở lịch sử"
             data-testid="button-open-sidebar"
           >
-            <Menu size="{19}"/>
+            <Menu size={19} />
           </button>
 
           <div className="topbar-center">
@@ -1558,7 +1584,7 @@ function Home() {
               title="Chat mới"
               data-testid="button-top-new-chat"
             >
-              <Plus size="{20}"/>
+              <Plus size={20} />
             </button>
           </div>
         </header>
@@ -1613,9 +1639,11 @@ function Home() {
                     } ${message.error ? 'message-error' : ''}`}
                   >
                     {message.role === 'assistant' ? (
-                      <Markdown onCopy="{(value)" text="{normalizeTextContent(message.content)}">
+                      <Markdown
+                        onCopy={(value) =>
                           void copyText(value, 'Đã sao chép code.')
                         }
+                        text={normalizeTextContent(message.content)}
                       />
                     ) : (
                       <>
@@ -1632,7 +1660,7 @@ function Home() {
                                 className="message-attachment"
                                 key={`${file.name}-${fileIndex}`}
                               >
-                                <FileText size="{13}"/>
+                                <FileText size={13} />
                                 {file.name}
                               </span>
                             ))}
@@ -1652,9 +1680,9 @@ function Home() {
                           data-testid={`button-copy-answer-${index}`}
                         >
                           {copied === normalizeTextContent(message.content) ? (
-                            <Check size="{13}"/>
+                            <Check size={13} />
                           ) : (
-                            <Copy size="{13}"/>
+                            <Copy size={13} />
                           )}
 
                           Sao chép
@@ -1665,7 +1693,7 @@ function Home() {
                           disabled={generating}
                           data-testid={`button-retry-answer-${index}`}
                         >
-                          <RefreshCw size="{13}"/>
+                          <RefreshCw size={13} />
                           Thử lại
                         </button>
 
@@ -1676,7 +1704,7 @@ function Home() {
                               disabled={generating}
                               data-testid={`button-continue-answer-${index}`}
                             >
-                              <Plus size="{13}"/>
+                              <Plus size={13} />
                               Tiếp tục
                             </button>
                           )}
@@ -1709,7 +1737,7 @@ function Home() {
               >
                 {attachments.map((file) => (
                   <div className="pending-attachment" key={file.id}>
-                    <FileText size="{14}"/>
+                    <FileText size={14} />
 
                     <span className="pending-file-name" title={file.name}>
                       {file.name}
@@ -1729,7 +1757,7 @@ function Home() {
                       }
                       disabled={generating}
                     >
-                      <X size="{13}"/>
+                      <X size={13} />
                     </button>
                   </div>
                 ))}
@@ -1770,7 +1798,7 @@ function Home() {
                   title="Đính kèm PDF, DOCX hoặc tệp văn bản (tối đa 3 tệp, 5 MB mỗi tệp)"
                   data-testid="button-attach-file"
                 >
-                  <Paperclip size="{15}"/>
+                  <Paperclip size={15} />
 
                   <span className="attach-label">Đính kèm tệp</span>
                 </button>
@@ -1797,7 +1825,7 @@ function Home() {
                     aria-label="Dừng tạo"
                     data-testid="button-stop-message"
                   >
-                    <X size="{16}"/>
+                    <X size={16} />
                   </button>
                 ) : (
                   <button
@@ -1810,7 +1838,7 @@ function Home() {
                     {readingFiles ? (
                       <span aria-label="Đang đọc tệp">…</span>
                     ) : (
-                      <Send size="{16}"/>
+                      <Send size={16} />
                     )}
                   </button>
                 )}
@@ -1847,11 +1875,11 @@ function Home() {
 
 function Router() {
   return (
-    <ErrorBoundary resetKey="{useLocation()[0]}">
+    <ErrorBoundary resetKey={useLocation()[0]}>
       <Switch>
-        <Route component="{Home}" path="/"/>
+        <Route component={Home} path="/" />
 
-        <Route component="{NotFound}"/>
+        <Route component={NotFound} />
       </Switch>
     </ErrorBoundary>
   );
@@ -1860,7 +1888,7 @@ function Router() {
 function App() {
   return (
     <TooltipProvider>
-      <WouterRouter '')} base="{import.meta.env.BASE_URL.replace(/\/$/,">
+      <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
         <Router/>
       </WouterRouter>
 
